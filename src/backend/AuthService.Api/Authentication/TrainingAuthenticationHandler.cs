@@ -1,7 +1,11 @@
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using AuthService.Domain;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using System.Diagnostics.CodeAnalysis;
 
 namespace AuthService.Api.Authentication;
 
@@ -12,9 +16,15 @@ namespace AuthService.Api.Authentication;
 // Обработчик отвечает на вопрос «кто отправил запрос?». Он не отвечает на
 // вопрос «имеет ли пользователь право вызвать конкретный endpoint?» — это
 // уже задача authorization и атрибута [Authorize].
-internal sealed class TrainingAuthenticationHandler
+[SuppressMessage(
+    "Design",
+    "CA1515",
+    Justification = "ASP.NET Core creates the handler through dependency injection and reflection.")]
+public sealed class TrainingAuthenticationHandler
     : AuthenticationHandler<TrainingAuthenticationOptions>
 {
+    private readonly UserManager<Account> _userManager;
+
     // IOptionsMonitor позволяет ASP.NET Core получать настройки конкретной
     // именованной схемы и при необходимости обновлять их во время работы.
     // ILoggerFactory используется базовым классом для диагностических логов.
@@ -25,42 +35,94 @@ internal sealed class TrainingAuthenticationHandler
     public TrainingAuthenticationHandler(
         IOptionsMonitor<TrainingAuthenticationOptions> options,
         ILoggerFactory logger,
-        UrlEncoder encoder)
+        UrlEncoder encoder,
+        UserManager<Account> userManager)
         : base(options, logger, encoder)
     {
-        
+        _userManager = userManager;
     }
 
     // Этот метод выполняется, когда ASP.NET Core пытается аутентифицировать
     // текущий HTTP-запрос с помощью схемы Training.
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        // NoResult означает: credentials этой схемы в запросе отсутствуют.
-        // Это не обязательно ошибка — другая схема ещё могла бы обработать
-        // запрос, если приложение использует несколько схем.
+        // Сначала читаем стандартный HTTP-заголовок Authorization.
+        // Если заголовка нет, этот запрос не содержит credentials для нашей
+        // схемы. NoResult отличается от Fail: отсутствие credentials — это
+        // ещё не ошибка формата, а просто отсутствие попытки входа.
         if (!Request.Headers.TryGetValue(
-                Options.HeaderName,
-                out var userName))
-            return Task.FromResult(AuthenticateResult.NoResult());
-        
-        // Fail означает: credentials были переданы, но не прошли проверку.
-        // В учебном примере проверка простая — имя не должно быть пустым.
-        if (string.IsNullOrWhiteSpace(userName))
-            return Task.FromResult(AuthenticateResult.Fail("User name is empty"));
+                "Authorization",
+                out var authorizationHeader))
+            return AuthenticateResult.NoResult();
+
+        // Заголовок должен иметь формат, который понимает .NET, например:
+        // "Bearer 7f8c...". TryParse разделяет его на Scheme и Parameter.
+        // Если структура заголовка повреждена, credentials нельзя безопасно
+        // интерпретировать, поэтому возвращаем ошибку аутентификации.
+        if (!AuthenticationHeaderValue.TryParse(
+            authorizationHeader.ToString(),
+            out var authorization))
+            return AuthenticateResult.Fail("Authorization header is malformed.");
+
+        // В одном Authorization-заголовке могут использоваться разные схемы:
+        // Bearer, Basic и другие. Наш handler предназначен только для Bearer,
+        // поэтому не должен принимать credentials другой схемы.
+        if (!string.Equals(
+                authorization.Scheme,
+                "Bearer",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return AuthenticateResult.Fail(
+                "Authorization scheme must be Bearer.");
+        }
+
+        // После разбора заголовка Parameter содержит значение после слова
+        // Bearer. В учебной схеме это не JWT, а обычный идентификатор Account.
+        var token = authorization.Parameter;
+
+        // Даже корректно сформированный заголовок может не содержать значения:
+        // например, "Authorization: Bearer". Такой credential недействителен.
+        if (string.IsNullOrWhiteSpace(token))
+            return AuthenticateResult.Fail("Bearer token is empty");
+
+        // Account использует Guid как ключ. TryParse проверяет, что полученное
+        // значение действительно является GUID, не создавая исключение.
+        // Это plain identifier, а не защищённый production-токен.
+        if (!Guid.TryParse(token, out var accountId))
+            return AuthenticateResult.Fail("Bearer token must be a valid account identifier.");
+
+        // UserManager обращается к Identity-хранилищу и ищет аккаунт по ID.
+        // Операция асинхронная, потому что обычно выполняется запрос к БД.
+        var account = await _userManager.FindByIdAsync(accountId.ToString()).ConfigureAwait(false);
+
+        // Наличие корректного GUID ещё не означает, что такой пользователь
+        // существует. Неизвестный идентификатор не должен создать identity.
+        if (account is null)
+            return AuthenticateResult.Fail("User was not found");
+
+        // Даже существующий пользователь может быть отключён без удаления
+        // данных. Неактивному аккаунту запрещаем аутентифицироваться.
+        if (!account.IsActive)
+            return AuthenticateResult.Fail("User is inactive.");
+
+        // Email нужен для claim, который будет доступен через HttpContext.User.
+        // Проверяем его до создания ClaimsPrincipal, чтобы не создавать claim
+        // с пустым значением.
+        if (string.IsNullOrWhiteSpace(account.Email))
+            return AuthenticateResult.Fail("User email is missing.");
 
         // Claim — это утверждение о пользователе в формате «тип + значение».
         // В реальном приложении имя и идентификатор обычно берутся из
         // проверенного токена или из базы данных, а не напрямую из заголовка.
         var claims = new[]
         {
-            // Name используется, например, свойством User.Identity.Name.
-            new Claim(ClaimTypes.Name, userName.ToString()),
-            // NameIdentifier — стабильный идентификатор пользователя. Здесь
-            // используется имя только для упрощения учебного примера; в
-            // рабочем коде это обычно ID аккаунта из базы данных.
-            new Claim(ClaimTypes.NameIdentifier, userName.ToString()),
-            // Role используется системой авторизации для проверки ролей.
-            new Claim(ClaimTypes.Role, "Student")
+            new Claim(
+                ClaimTypes.NameIdentifier,
+                account.Id.ToString()),
+
+            new Claim(
+                ClaimTypes.Email,
+                account.Email!)
         };
 
         // ClaimsIdentity группирует claims и отмечает, какой scheme создал
@@ -81,7 +143,7 @@ internal sealed class TrainingAuthenticationHandler
 
         // Success сообщает ASP.NET Core, что пользователь успешно
         // аутентифицирован. После этого principal попадёт в HttpContext.User.
-        return Task.FromResult(AuthenticateResult.Success(ticket));
+        return AuthenticateResult.Success(ticket);
     }
 
     // Challenge вызывается, когда endpoint требует аутентификацию, но

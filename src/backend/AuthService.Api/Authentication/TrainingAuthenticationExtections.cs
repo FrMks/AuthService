@@ -36,11 +36,6 @@ internal static class TrainingAuthenticationExtections
                 TrainingAuthenticationOptions,
                 TrainingAuthenticationHandler>(
                     SchemeName,
-                    options =>
-                    {
-                        // Для учебного handler credentials находятся в этом
-                        // заголовке HTTP-запроса.
-                        options.HeaderName = "X-Training-User";
-                    });
+                    _ => { });
     }
 }

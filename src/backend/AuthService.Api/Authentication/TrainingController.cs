@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Diagnostics.CodeAnalysis;
 
 namespace AuthService.Api.Authentication;
 
@@ -7,7 +8,11 @@ namespace AuthService.Api.Authentication;
 // HTTP header -> authentication handler -> ClaimsPrincipal -> [Authorize].
 [ApiController]
 [Route("api/training")]
-internal sealed class TrainingController : ControllerBase
+[SuppressMessage(
+    "Design",
+    "CA1515",
+    Justification = "ASP.NET Core discovers controllers through reflection.")]
+public sealed class TrainingController : ControllerBase
 {
     // [Authorize] запускает authentication и разрешает выполнение метода
     // только если итоговый ClaimsPrincipal является аутентифицированным.
