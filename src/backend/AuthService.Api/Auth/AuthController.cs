@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Claims;
 using AuthService.Contracts;
 using AuthService.Domain;
 using Microsoft.AspNetCore.Authorization;
@@ -50,5 +51,22 @@ public sealed class AuthController : ControllerBase
             userId = account.Id,
             token = account.Id.ToString()
         });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public IActionResult GetCurrentUser()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        var email = User.FindFirstValue(ClaimTypes.Email);
+
+        if (!Guid.TryParse(userIdValue, out var userId) || 
+            string.IsNullOrWhiteSpace(email))
+        {
+            return Unauthorized();
+        }
+
+        return Ok(new CurrentUserResponse(userId, email));
     }
 }
