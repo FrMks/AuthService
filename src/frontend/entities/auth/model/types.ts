@@ -5,3 +5,8 @@ export type RegisterResponse = {
   userId: string;
   token: string;
 };
+
+export type CurrentUser = {
+  id: string;
+  email: string;
+};
