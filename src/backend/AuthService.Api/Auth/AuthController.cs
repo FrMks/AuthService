@@ -41,7 +41,9 @@ public sealed class AuthController : ControllerBase
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        var result = await _userManager.CreateAsync(account, request.Password).ConfigureAwait(false);
+        var result = await _userManager
+            .CreateAsync(account, request.Password)
+            .ConfigureAwait(false);
 
         if (!result.Succeeded)
             return BadRequest(new { message = "Registration failed" });
