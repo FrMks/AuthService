@@ -37,6 +37,11 @@ export function ProfilePage() {
         return null;
     }
 
+    function handleLogout() {
+        removeAuthToken();
+        router.push("/register");
+    }
+
     return (
         <main>
             <h1>Profile</h1>
@@ -48,6 +53,10 @@ export function ProfilePage() {
             <p>
                 <strong>Email:</strong> {user.email}
             </p>
+
+            <button type="button" onClick={handleLogout}>
+                Logout
+            </button>
         </main>
     );
 }
