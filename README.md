@@ -114,6 +114,37 @@ nuget.config                 # NuGet.org и GitHub Packages
 
 Файл `.env.example` хранится в Git как шаблон. Файл `.env` игнорируется и должен содержать только локальные значения.
 
+## Authentication scheme
+
+В рамках учебной задачи AuthService использует собственную stateless-схему аутентификации.
+
+Клиент передаёт идентификатор пользователя в HTTP-заголовке:
+
+```http
+Authorization: Bearer <plain identifier>
+```
+
+Например:
+
+```http
+Authorization: Bearer 01a22cab-689e-7b31-8d0a-03eaa8818621
+```
+
+В этой учебной реализации значение после `Bearer` — это обычный `userId` в формате GUID. Backend извлекает идентификатор, находит пользователя через `UserManager`, а затем создаёт `ClaimsPrincipal` с claims `NameIdentifier` и `Email`.
+
+Схема является stateless: backend не хранит отдельную серверную сессию и не выполняет logout на своей стороне. Frontend хранит идентификатор только в `sessionStorage`, добавляет его к защищённым запросам и удаляет при logout или при ответе `401 Unauthorized`.
+
+> **Важно:** эта схема предназначена только для обучения. Она не использует подпись, шифрование, HMAC или JWT и запрещена для production. В дальнейшем она будет заменена на Cookie/JWT authentication в рамках AUTH-4.
+
+Для защищённых endpoints middleware должен быть подключён в следующем порядке:
+
+```csharp
+app.UseAuthentication();
+app.UseAuthorization();
+```
+
+`UseAuthentication()` читает credentials и формирует `HttpContext.User`. Затем `UseAuthorization()` проверяет, разрешён ли доступ к endpoint’у, например отмеченному атрибутом `[Authorize]`.
+
 ## Архитектурные правила
 
 - Бизнес-ошибки возвращаются через Result/Error pattern, а не через исключения.
