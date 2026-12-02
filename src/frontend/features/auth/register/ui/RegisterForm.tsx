@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { setAuthToken } from "@/entities/auth/lib/tokenStorage";
 import { register } from "@/features/auth/register/api/register";
 
 // Client Component нужен для useState, обработки submit и sessionStorage.
@@ -38,11 +39,9 @@ export function RegisterForm() {
         password,
       });
 
-      // sessionStorage хранит token только в текущей вкладке браузера.
-      // authToken — ключ, по которому остальные frontend-функции найдут
-      // token и добавят его в Authorization: Bearer <token>.
-      // мы храним token чтобы после регистрации пользователь оставался авторизованным.
-      sessionStorage.setItem("authToken", data.token);
+      // Сохраняем token через общую функцию, чтобы имя ключа
+      // было централизовано в entities/auth/lib/tokenStorage.ts.
+      setAuthToken(data.token);
 
       // После регистрации переходим на страницу профиля.
       router.push("/profile");
