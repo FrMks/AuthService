@@ -1,1 +1,7 @@
-{}
+{
+  "editor.formatOnSave": true,
+  "dotnet.defaultSolution": "AuthService.slnx",
+  "omnisharp.defaultLaunchSolution": "AuthService.slnx",
+  "typescript.tsdk": "src/frontend/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true
+}

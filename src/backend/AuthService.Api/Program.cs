@@ -48,6 +48,8 @@ builder.Services
         name: "postgres", // Имя проверки, которое будет отображаться в результатах
         tags: ["ready"]); // Теги нужны для того, чтобы можно было запускать только определённые проверки. Например, мы можем запускать только проверки с тегом "ready", когда сервис запускается в Kubernetes, а проверки с тегом "live" - когда Kubernetes проверяет, что процесс жив и не завис.
 
+builder.Services.AddAuthorization();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -95,6 +97,9 @@ app.UseSerilogRequestLogging(options =>
             httpContext.TraceIdentifier);
     };
 });
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapHealthChecks("/health");

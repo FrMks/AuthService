@@ -1,3 +1,4 @@
+using AuthService.Api.Authentication;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
@@ -43,6 +44,8 @@ internal static class ApiServiceCollectionExtensions
             // Подключает стандартную генерацию и проверку одноразовых кодов Identity,
             // например для ссылок подтверждения email и сброса пароля.
             .AddDefaultTokenProviders();
+
+        services.AddTrainingAuthentication();
 
         services.AddControllers();
         services.AddEndpointsApiExplorer();
