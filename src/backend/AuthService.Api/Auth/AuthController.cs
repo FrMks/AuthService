@@ -46,7 +46,7 @@ public sealed class AuthController : ControllerBase
             .ConfigureAwait(false);
 
         if (!result.Succeeded)
-            return BadRequest(new { message = "Registration failed" });
+            return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
 
         return Ok(new
         {
