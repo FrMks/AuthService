@@ -45,7 +45,7 @@ export function RegisterForm() {
     } catch {
       // Backend использует generic error, поэтому frontend показывает
       // одинаковое сообщение для duplicate email, слабого пароля и сети.
-      setError("Registration failed.");
+      setError("Не удалось зарегистрироваться. Проверьте данные и попробуйте ещё раз.");
     } finally {
       setIsSubmitting(false);
     }
@@ -60,18 +60,18 @@ export function RegisterForm() {
           </p>
 
           <h1 className="text-3xl font-bold tracking-tight text-slate-950">
-            Create account
+            Создать аккаунт
           </h1>
 
           <p className="mt-2 text-sm leading-6 text-slate-500">
-            Register to access your secure profile.
+            Зарегистрируйтесь, чтобы получить доступ к своему профилю.
           </p>
         </div>
 
         <form className="space-y-5" onSubmit={handleSubmit}>
           <label className="block">
             <span className="mb-2 block text-sm font-medium text-slate-700">
-              Email
+              Электронная почта
             </span>
 
             <input
@@ -86,13 +86,13 @@ export function RegisterForm() {
 
           <label className="block">
             <span className="mb-2 block text-sm font-medium text-slate-700">
-              Password
+              Пароль
             </span>
 
             <input
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100"
               type="password"
-              placeholder="At least 8 characters"
+              placeholder="Не менее 8 символов"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
@@ -113,17 +113,17 @@ export function RegisterForm() {
             type="submit"
             disabled={isSubmitting}
           >
-            {isSubmitting ? "Creating account..." : "Create account"}
+            {isSubmitting ? "Создаём аккаунт..." : "Создать аккаунт"}
           </button>
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-500">
-          Already have an account?{" "}
+          Уже есть аккаунт?{" "}
           <a
             className="font-semibold text-indigo-600 transition hover:text-indigo-700"
             href="/login"
           >
-            Sign in
+            Войти
           </a>
         </p>
       </section>
