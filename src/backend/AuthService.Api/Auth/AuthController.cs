@@ -5,6 +5,7 @@ using AuthService.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace AuthService.Api.Auth;
 
@@ -17,10 +18,14 @@ namespace AuthService.Api.Auth;
 public sealed class AuthController : ControllerBase
 {
     private readonly UserManager<Account> _userManager;
+    private readonly IOptions<IdentityOptions> _identityOptions;
 
-    public AuthController(UserManager<Account> userManager)
+    public AuthController(
+        UserManager<Account> userManager,
+        IOptions<IdentityOptions> identityOptions)
     {
         _userManager = userManager;
+        _identityOptions = identityOptions;
     }
 
     [AllowAnonymous]
@@ -60,9 +65,12 @@ public sealed class AuthController : ControllerBase
     [HttpGet("me")]
     public IActionResult GetCurrentUser()
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        // Настройки Identity задают типы claims, используемые в principal текущего пользователя.
+        var claimsIdentity = _identityOptions.Value.ClaimsIdentity;
 
-        var email = User.FindFirstValue(ClaimTypes.Email);
+        // FindFirstValue ищет значение claim указанного типа в principal текущего запроса.
+        var userIdValue = User.FindFirstValue(claimsIdentity.UserIdClaimType);
+        var email = User.FindFirstValue(claimsIdentity.EmailClaimType);
 
         if (!Guid.TryParse(userIdValue, out var userId) ||
             string.IsNullOrWhiteSpace(email))

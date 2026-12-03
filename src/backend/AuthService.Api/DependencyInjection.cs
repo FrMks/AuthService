@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
@@ -38,6 +39,17 @@ internal static class ApiServiceCollectionExtensions
 
                 // Запрещает создавать несколько аккаунтов с одним email.
                 options.User.RequireUniqueEmail = true;
+
+                // Фиксируем единые типы claims (claims это атрибуты, представляющие информацию о пользователе),
+                // которые Identity использует при создании
+                // principal (principal это объект, представляющий аутентифицированного пользователя)
+                // и проверке security stamp (security stamp это уникальное значение, используемое для проверки подлинности сессии) в cookie.
+                options.ClaimsIdentity.UserIdClaimType = ClaimTypes.NameIdentifier;
+                options.ClaimsIdentity.EmailClaimType = ClaimTypes.Email;
+                options.ClaimsIdentity.UserNameClaimType = ClaimTypes.Name;
+                // мы задаем собственный тип claim для security stamp, чтобы не использовать стандартный ClaimTypes.Version,
+                // который может конфликтовать с другими библиотеками.
+                options.ClaimsIdentity.SecurityStampClaimType = "security_stamp";
             })
             // Подключает хранение пользователей и ролей через EF Core и AuthDbContext.
             .AddEntityFrameworkStores<AuthDbContext>()
