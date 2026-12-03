@@ -48,10 +48,11 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded)
             return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
 
+        // Регистрация только создает пользователя.
+        // Cookie будет выдана отдельно после успешного login через SignInManager.
         return Ok(new
         {
             userId = account.Id,
-            token = account.Id.ToString()
         });
     }
 
@@ -63,7 +64,7 @@ public sealed class AuthController : ControllerBase
 
         var email = User.FindFirstValue(ClaimTypes.Email);
 
-        if (!Guid.TryParse(userIdValue, out var userId) || 
+        if (!Guid.TryParse(userIdValue, out var userId) ||
             string.IsNullOrWhiteSpace(email))
         {
             return Unauthorized();

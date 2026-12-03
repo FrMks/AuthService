@@ -3,7 +3,6 @@
 // от endpoint POST /auth/register.
 export type RegisterResponse = {
   userId: string;
-  token: string;
 };
 
 export type CurrentUser = {

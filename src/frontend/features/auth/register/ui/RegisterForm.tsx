@@ -3,10 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { setAuthToken } from "@/entities/auth/lib/tokenStorage";
 import { register } from "@/features/auth/register/api/register";
 
-// Client Component нужен для useState, обработки submit и sessionStorage.
+// Client Component нужен для useState и обработки submit формы.
 // export тут используется для того, чтобы feature-компонент RegisterForm можно было импортировать в page.tsx.
 export function RegisterForm() {
   // useRouter метод Next.js, который позволяет программно переходить на другой маршрут.
@@ -34,17 +33,15 @@ export function RegisterForm() {
     setIsSubmitting(true);
 
     try {
-      const data = await register({
+      await register({
         email,
         password,
       });
 
-      // Сохраняем token через общую функцию, чтобы имя ключа
-      // было централизовано в entities/auth/lib/tokenStorage.ts.
-      setAuthToken(data.token);
-
-      // После регистрации переходим на страницу профиля.
-      router.push("/profile");
+      // После регистрации cookie еще не создана:
+      // регистрация только создает пользователя.
+      // Вход и установка Identity cookie выполняются на странице login.
+      router.push(`/login`);
     } catch {
       // Backend использует generic error, поэтому frontend показывает
       // одинаковое сообщение для duplicate email, слабого пароля и сети.

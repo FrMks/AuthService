@@ -1,7 +1,6 @@
 "use client";
 
 import { getCurrentUser } from "@/entities/auth/api/getCurrentUser";
-import { removeAuthToken } from "@/entities/auth/lib/tokenStorage";
 import type { CurrentUser } from "@/entities/auth/model/types";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -19,7 +18,6 @@ export function ProfilePage() {
 
                 setUser(currentUser);
             } catch {
-                removeAuthToken();
                 router.push("/register");
             } finally {
                 setIsLoading(false);
@@ -38,7 +36,6 @@ export function ProfilePage() {
     }
 
     function handleLogout() {
-        removeAuthToken();
         router.push("/register");
     }
 
