@@ -174,4 +174,15 @@ public sealed class AuthController : ControllerBase
 
         return Ok(new CurrentUserResponse(userId, email));
     }
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        // SignOutAsync завершает текущую Identity-сессию и отправляет браузеру
+        // инструкцию удалить cookie аутентификации.
+        await _signInManager.SignOutAsync().ConfigureAwait(false);
+
+        return Ok();
+    }
 }
