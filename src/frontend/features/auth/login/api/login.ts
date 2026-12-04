@@ -7,7 +7,7 @@ export async function login(request: LoginRequest): Promise<void> {
     const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: {
-            "Content-Type": "applicaton/json",
+            "Content-Type": "application/json",
         },
         // include нужен, чтобы браузер мог принять cookie из login-ответа и прикрепить ее к последующим запросам
         credentials: "include",

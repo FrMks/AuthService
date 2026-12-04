@@ -51,7 +51,10 @@ public sealed class AuthController : ControllerBase
             .ConfigureAwait(false);
 
         if (!result.Succeeded)
-            return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
+        {
+            // Возвращаем общий ответ, чтобы не раскрывать детали проверки учетной записи
+            return BadRequest( new { message = "Registration failed."});
+        }
 
         // Регистрация только создает пользователя.
         // Cookie будет выдана отдельно после успешного login через SignInManager.
