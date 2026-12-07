@@ -6,6 +6,7 @@ bin/
 obj/
 .vs/
 .idea/
+.zed/
 
 # Frontend
 node_modules/

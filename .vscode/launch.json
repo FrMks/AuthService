@@ -2,7 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "AuthService Backend (Local)",
+      "name": "AuthService Backend - ReSharper",
+      "type": "dotnet",
+      "request": "launch",
+      "preLaunchTask": "build-authservice-backend",
+      "projectPath": "${workspaceFolder}/src/backend/AuthService.Api/AuthService.Api.csproj",
+      "launchConfigurationId": "TargetFramework=net10.0;http",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    {
+      "name": "AuthService Backend - C# Dev Kit",
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build-authservice-backend",
@@ -20,6 +31,17 @@
       }
     },
     {
+      "name": "AuthService Backend - Terminal",
+      "type": "node-terminal",
+      "request": "launch",
+      "preLaunchTask": "build-authservice-backend",
+      "command": "dotnet run --project src/backend/AuthService.Api/AuthService.Api.csproj --no-build --launch-profile http",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    {
       "name": "AuthService Frontend (Local)",
       "type": "chrome",
       "request": "launch",
@@ -34,9 +56,17 @@
   ],
   "compounds": [
     {
-      "name": "AuthService Full Stack (Local)",
+      "name": "AuthService Full Stack - C# Dev Kit",
       "configurations": [
-        "AuthService Backend (Local)",
+        "AuthService Backend - C# Dev Kit",
+        "AuthService Frontend (Local)"
+      ],
+      "stopAll": true
+    },
+    {
+      "name": "AuthService Full Stack - ReSharper",
+      "configurations": [
+        "AuthService Backend - ReSharper",
         "AuthService Frontend (Local)"
       ],
       "stopAll": true

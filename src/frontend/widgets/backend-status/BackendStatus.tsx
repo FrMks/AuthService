@@ -1,6 +1,7 @@
 "use client"; // Компонент должен выполняться в браузере
 
 import { useEffect, useState } from "react";
+import { checkBackendHealth } from "./api/checkBackendHealth";
 
 // Переменная этого типа может содержать только одно из трёх значений: "checking", "healthy" или "unhealthy".
 type BackendStatusState = 
@@ -23,17 +24,23 @@ export function BackendStatus() {
 
     // Запускает код после отображения компонента в браузере. Проверяет состояние бэкэнда.
     useEffect(() => {
+        const controller = new AbortController();
+
         async function checkBackend() {
             try {
-                const response = await fetch("/api/health"); // делает HTTP-запрос к backend endpoint
-
-                setStatus(response.ok ? "healthy" : "unhealthy");
+                await checkBackendHealth(controller.signal);
+                if (!controller.signal.aborted) {
+                    setStatus("healthy");
+                }
             } catch {
-                setStatus("unhealthy");
+                if (!controller.signal.aborted) {
+                    setStatus("unhealthy");
+                }
             }
         }
 
         checkBackend();
+        return () => controller.abort();
     }, []); // Пустой массив зависимостей означает, что эффект выполняется только один раз после монтирования компонента (первой загрузки страницы)
 
     if (status === "checking") {
