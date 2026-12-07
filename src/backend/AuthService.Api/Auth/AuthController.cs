@@ -108,15 +108,6 @@ public sealed class AuthController : ControllerBase
         if (!signInResult.Succeeded)
             return Unauthorized(new { message = "Invalid email or password." });
 
-        var claimsIdentityOptions = _identityOptions.Value.ClaimsIdentity;
-
-        // SecurityStampValidator читает claim с типом SecurityStampClaimType из cookie и сравнивает его
-        // со stamp, сохранённым у пользователя. При несовпадении ранее выданная сессия становится недействительной.
-        // Получаем значение через UserManager, чтобы использовать stamp, который Identity хранит для этого аккаунта.
-        var securityStamp = await _userManager
-            .GetSecurityStampAsync(account)
-            .ConfigureAwait(false);
-
         // IsPersistent просит cookie-схему сохранить cookie после закрытия браузера.
         // Её срок действия задаётся в ConfigureApplicationCookie.
         var authenticationProperties = new AuthenticationProperties
@@ -127,14 +118,14 @@ public sealed class AuthController : ControllerBase
         // SignInWithClaimsAsync создаёт authentication ticket и передаёт его cookie-схеме Identity.Application.
         // ClaimsPrincipal представляет пользователя и содержит одну или несколько identities;
         // каждая ClaimsIdentity содержит claims — утверждения об этой identity.
-        // ClaimsPrincipal (текущий пользователь):
+        // ClaimsPrincipal (представляет пользователя целиком; он содержит одну или несколько ClaimsIdentity) (текущий пользователь):
         // └── ClaimsIdentity (аутентифицированная Identity-сессия)
         //     ├── claim: user ID
         //     ├── claim: email
         //     ├── claim: имя
         //     └── claim: security stamp
         // Identity уже формирует стандартные claims через IUserClaimsPrincipalFactory<Account>,
-        // используя типы, настроенные в IdentityOptions.ClaimsIdentity.
+        // используя типы, настроенные в IdentityOptions.ClaimsIdentity (отдельные сведенияя о пользователе).
         // Пустой список не добавляет дубликаты и позволяет передать дополнительные claims позже.
         await _signInManager
             .SignInWithClaimsAsync(
