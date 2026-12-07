@@ -93,7 +93,7 @@ public sealed class AuthController : ControllerBase
 
         // Для неизвестного email и неверного пароля возвращаем одинаковый ответ,
         // чтобы не помогать выяснять, зарегистрирован ли адрес.
-        if (account is null)
+        if (account is null || !account.IsActive)
             return Unauthorized(new { message = "Invalid email or password." });
 
         // CheckPasswordSignInAsync проверяет пароль и при lockoutOnFailure увеличивает счётчик ошибок,
