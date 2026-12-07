@@ -53,6 +53,8 @@ public sealed class AuthController : ControllerBase
             CreatedAt = DateTimeOffset.UtcNow
         };
 
+        // CreateAsync сохраняет аккаунт и проверяет пароль по настроенной политике Identity.
+        // В отличие от входа, создание аккаунта не выдаёт authentication cookie.
         var result = await _userManager
             .CreateAsync(account, request.Password)
             .ConfigureAwait(false);
@@ -84,7 +86,7 @@ public sealed class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid email or password." });
         }
 
-        // UserManager ищет аккаунт по email в Identity-хранилище
+        // FindByEmailAsync ищет пользователя в Identity-хранилище по нормализованному email.
         var account = await _userManager
             .FindByEmailAsync(request.Email)
             .ConfigureAwait(false);
@@ -94,9 +96,8 @@ public sealed class AuthController : ControllerBase
         if (account is null)
             return Unauthorized(new { message = "Invalid email or password." });
 
-        // Проверяет парль и применяет lockout
-        // (вруменная блокировка входа для аккаунта после нескольких неправильных паролей) после неудачных попыток.
-        // Этот метод только проверяет вход и не создает cookie.
+        // CheckPasswordSignInAsync проверяет пароль и при lockoutOnFailure увеличивает счётчик ошибок,
+        // временно блокируя вход после достижения настроенного лимита. Метод сам cookie не выдаёт.
         var signInResult = await _signInManager
             .CheckPasswordSignInAsync(
                 account,
@@ -109,16 +110,14 @@ public sealed class AuthController : ControllerBase
 
         var claimsIdentityOptions = _identityOptions.Value.ClaimsIdentity;
 
-        // SecutiryStampValidator ищет claim по SecurityStampClaimType.
-        // Берем stamp через UserManager, чтобы тип и значение соответствовали Identity.
-        // SecurityStamp - сохраненная у Identity-пользователя случайная строка,
-        // которая Identity использует для проверки и отзыва уже выданных сессий.
-        // Например, смена пароля может изменить stamp, и старые cookie должны перестать считаться действительным.
+        // SecurityStampValidator читает claim с типом SecurityStampClaimType из cookie и сравнивает его
+        // со stamp, сохранённым у пользователя. При несовпадении ранее выданная сессия становится недействительной.
+        // Получаем значение через UserManager, чтобы использовать stamp, который Identity хранит для этого аккаунта.
         var securityStamp = await _userManager
             .GetSecurityStampAsync(account)
             .ConfigureAwait(false);
 
-        // Claim - одно утверждение о пользователе, например "email такой-то" или "ID такой-то"
+        // Claim — отдельный атрибут пользователя, например идентификатор, email или security stamp.
         var claims = new List<Claim>
         {
             new(claimsIdentityOptions.UserIdClaimType, account.Id.ToString()),
@@ -127,24 +126,24 @@ public sealed class AuthController : ControllerBase
             new(claimsIdentityOptions.SecurityStampClaimType, securityStamp),
         };
 
-        // IsPersistent создает cookie, которая переживает закрытие вкладки и браузера.
-        // Срок жизни берется из ConfigureApplicatonCookie.
+        // IsPersistent просит cookie-схему сохранить cookie после закрытия браузера.
+        // Её срок действия задаётся в ConfigureApplicationCookie.
         var authenticationProperties = new AuthenticationProperties
         {
             IsPersistent = true,
         };
 
-        // Создает principal  из пользовательскхи claims и передает его Identity cookie-схеме.
-        // ClaimsPrincipal - объект текущего пользователя, содержащий однгу или несоклкьок identities;
-        // каждая identity содержит набор claims.
-        // ClaimsPrincipal (текущий пользователь)
+        // SignInWithClaimsAsync создаёт authentication ticket и передаёт его cookie-схеме Identity.Application.
+        // ClaimsPrincipal представляет пользователя и содержит одну или несколько identities;
+        // каждая ClaimsIdentity содержит claims — утверждения об этой identity.
+        // ClaimsPrincipal (текущий пользователь):
         // └── ClaimsIdentity (аутентифицированная Identity-сессия)
         //     ├── claim: user ID
         //     ├── claim: email
         //     ├── claim: имя
         //     └── claim: security stamp
-        // Identity сериализует principal в защищенный ticket cookie.
-        // На следующем запросе сервер восстанавливает principal из cookie и помещает его в HttpContext.User.
+        // Identity защищает ticket перед выдачей cookie; при следующем запросе middleware восстановит principal
+        // из cookie и поместит его в HttpContext.User.
         await _signInManager
             .SignInWithClaimsAsync(
                 account,
@@ -162,7 +161,7 @@ public sealed class AuthController : ControllerBase
         // Настройки Identity задают типы claims, используемые в principal текущего пользователя.
         var claimsIdentity = _identityOptions.Value.ClaimsIdentity;
 
-        // FindFirstValue ищет значение claim указанного типа в principal текущего запроса.
+        // FindFirstValue читает из ClaimsPrincipal значение claim с указанным типом.
         var email = User.FindFirstValue(claimsIdentity.EmailClaimType);
         var userIdValue = User.FindFirstValue(claimsIdentity.UserIdClaimType);
 

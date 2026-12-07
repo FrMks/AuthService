@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
@@ -30,8 +29,13 @@ internal static class ApiServiceCollectionExtensions
             // или временным двухфакторным кодам.
             .AddIdentity<Account, Role>(options =>
             {
-                // Пароль должен содержать не менее 8 символов.
+                // Явно фиксируем требования к паролю, чтобы политика не зависела от неявных значений Identity.
                 options.Password.RequiredLength = 8;
+                options.Password.RequireDigit = true;
+                options.Password.RequireLowercase = true;
+                options.Password.RequireUppercase = true;
+                options.Password.RequireNonAlphanumeric = true;
+                options.Password.RequiredUniqueChars = 1;
 
                 // Блокирует вход на 15 минут после 5 неудачных попыток.
                 options.Lockout.MaxFailedAccessAttempts = 5;
@@ -40,15 +44,12 @@ internal static class ApiServiceCollectionExtensions
                 // Запрещает создавать несколько аккаунтов с одним email.
                 options.User.RequireUniqueEmail = true;
 
-                // Фиксируем единые типы claims (claims это атрибуты, представляющие информацию о пользователе),
-                // которые Identity использует при создании
-                // principal (principal это объект, представляющий аутентифицированного пользователя)
-                // и проверке security stamp (security stamp это уникальное значение, используемое для проверки подлинности сессии) в cookie.
-                options.ClaimsIdentity.UserIdClaimType = ClaimTypes.NameIdentifier;
-                options.ClaimsIdentity.EmailClaimType = ClaimTypes.Email;
-                options.ClaimsIdentity.UserNameClaimType = ClaimTypes.Name;
-                // мы задаем собственный тип claim для security stamp, чтобы не использовать стандартный ClaimTypes.Version,
-                // который может конфликтовать с другими библиотеками.
+                // Identity использует единые типы claims при создании principal из аккаунта и чтении данных из cookie.
+                // `sub` — стандартный claim, однозначно идентифицирующий пользователя.
+                options.ClaimsIdentity.UserIdClaimType = "sub";
+                options.ClaimsIdentity.EmailClaimType = "email";
+                options.ClaimsIdentity.UserNameClaimType = "name";
+                // Этот же тип должен использоваться при выдаче cookie и проверке SecurityStampValidator.
                 options.ClaimsIdentity.SecurityStampClaimType = "security_stamp";
             })
             // Подключает хранение пользователей и ролей через EF Core и AuthDbContext.
@@ -57,8 +58,8 @@ internal static class ApiServiceCollectionExtensions
             // например для ссылок подтверждения email и сброса пароля.
             .AddDefaultTokenProviders();
 
-        // Настраиваем cookie Identity.Application, которая устанавливает пользователя
-        // для [Authorize] и хранит его аутентифицированную сессию между запросами
+        // ConfigureApplicationCookie настраивает Identity.Application — схему, которая выдаёт
+        // cookie сессии и восстанавливает пользователя для защищённых endpoint'ов.
         services.ConfigureApplicationCookie(options =>
         {
             // HttpOnly запрещает JavaScript читать cookie, снижая риск её кражи через XSS.

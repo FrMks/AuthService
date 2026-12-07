@@ -52,6 +52,7 @@ builder.Services
             "ready"
         ]); // Теги нужны для того, чтобы можно было запускать только определённые проверки. Например, мы можем запускать только проверки с тегом "ready", когда сервис запускается в Kubernetes, а проверки с тегом "live" - когда Kubernetes проверяет, что процесс жив и не завис.
 
+// Регистрирует сервисы, которые проверяют правила доступа, заданные через [Authorize].
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -102,7 +103,9 @@ app.UseSerilogRequestLogging(options =>
     };
 });
 
+// Восстанавливает principal из Identity cookie и назначает его в HttpContext.User.
 app.UseAuthentication();
+// Проверяет [Authorize] по principal, который установил UseAuthentication.
 app.UseAuthorization();
 
 app.MapControllers();

@@ -77,6 +77,7 @@ export function RegisterForm() {
             <input
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100"
               type="email"
+              autoComplete="email"
               placeholder="you@example.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -93,10 +94,15 @@ export function RegisterForm() {
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100"
               type="password"
               placeholder="Не менее 8 символов"
+              autoComplete="new-password"
+              minLength={8}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
             />
+            <span className="mt-2 block text-xs leading-5 text-slate-500">
+              Нужны заглавная и строчная буквы, цифра и не буквенно-цифровой символ.
+            </span>
           </label>
 
           {error && (
