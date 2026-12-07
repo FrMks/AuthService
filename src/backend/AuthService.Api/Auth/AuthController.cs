@@ -117,15 +117,6 @@ public sealed class AuthController : ControllerBase
             .GetSecurityStampAsync(account)
             .ConfigureAwait(false);
 
-        // Claim — отдельный атрибут пользователя, например идентификатор, email или security stamp.
-        var claims = new List<Claim>
-        {
-            new(claimsIdentityOptions.UserIdClaimType, account.Id.ToString()),
-            new(claimsIdentityOptions.EmailClaimType, account.Email!),
-            new(claimsIdentityOptions.UserNameClaimType, account.UserName!),
-            new(claimsIdentityOptions.SecurityStampClaimType, securityStamp),
-        };
-
         // IsPersistent просит cookie-схему сохранить cookie после закрытия браузера.
         // Её срок действия задаётся в ConfigureApplicationCookie.
         var authenticationProperties = new AuthenticationProperties
@@ -142,13 +133,14 @@ public sealed class AuthController : ControllerBase
         //     ├── claim: email
         //     ├── claim: имя
         //     └── claim: security stamp
-        // Identity защищает ticket перед выдачей cookie; при следующем запросе middleware восстановит principal
-        // из cookie и поместит его в HttpContext.User.
+        // Identity уже формирует стандартные claims через IUserClaimsPrincipalFactory<Account>,
+        // используя типы, настроенные в IdentityOptions.ClaimsIdentity.
+        // Пустой список не добавляет дубликаты и позволяет передать дополнительные claims позже.
         await _signInManager
             .SignInWithClaimsAsync(
                 account,
                 authenticationProperties,
-                claims)
+                Array.Empty<Claim>())
             .ConfigureAwait(false);
 
         return Ok();
