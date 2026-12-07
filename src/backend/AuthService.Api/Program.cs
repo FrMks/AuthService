@@ -22,7 +22,7 @@ builder.Host.UseSerilog((context, configuration) =>
         .Enrich.FromLogContext();
 });
 
-builder.Services.AddProgramDependencies(builder.Configuration);
+builder.Services.AddProgramDependencies(builder.Configuration, builder.Environment);
 
 // Подключаем Wolverine как mediator для command/query сообщений
 builder.Host.UseWolverine(options =>
@@ -44,10 +44,15 @@ builder.Host.UseWolverine(options =>
 // В таком случае процесс жив, но сервис фактически не готов работать
 builder.Services
     .AddHealthChecks() // Подключает в приложение систему проверок здоровья.
-    .AddDbContextCheck<AuthDbContext>( // Добавляем конкретную проверку PostgreSQL через DbContext. Проверка будет пытаться подключиться к БД и выполнить простейший запрос.
+    .AddDbContextCheck<
+        AuthDbContext>( // Добавляем конкретную проверку PostgreSQL через DbContext. Проверка будет пытаться подключиться к БД и выполнить простейший запрос.
         name: "postgres", // Имя проверки, которое будет отображаться в результатах
-        tags: ["ready"]); // Теги нужны для того, чтобы можно было запускать только определённые проверки. Например, мы можем запускать только проверки с тегом "ready", когда сервис запускается в Kubernetes, а проверки с тегом "live" - когда Kubernetes проверяет, что процесс жив и не завис.
+        tags:
+        [
+            "ready"
+        ]); // Теги нужны для того, чтобы можно было запускать только определённые проверки. Например, мы можем запускать только проверки с тегом "ready", когда сервис запускается в Kubernetes, а проверки с тегом "live" - когда Kubernetes проверяет, что процесс жив и не завис.
 
+// Регистрирует сервисы, которые проверяют правила доступа, заданные через [Authorize].
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -98,7 +103,9 @@ app.UseSerilogRequestLogging(options =>
     };
 });
 
+// Восстанавливает principal из Identity cookie и назначает его в HttpContext.User.
 app.UseAuthentication();
+// Проверяет [Authorize] по principal, который установил UseAuthentication.
 app.UseAuthorization();
 
 app.MapControllers();

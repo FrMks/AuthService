@@ -2,7 +2,7 @@
 
 Заготовка микросервисного стека AuthService: .NET 10 backend, PostgreSQL, Next.js frontend и Nginx.
 
-В проекте пока нет бизнес-логики аутентификации. Есть демонстрационная feature, инфраструктурная заготовка и готовый dev-стек.
+Сервис реализует регистрацию и аутентификацию пользователей через ASP.NET Core Identity и защищённую cookie-сессию. В репозитории также есть демонстрационная feature, инфраструктурные проекты и готовый dev-стек.
 
 ## Быстрый запуск
 
@@ -114,36 +114,38 @@ nuget.config                 # NuGet.org и GitHub Packages
 
 Файл `.env.example` хранится в Git как шаблон. Файл `.env` игнорируется и должен содержать только локальные значения.
 
-## Authentication scheme
+## Cookie-аутентификация Identity
 
-В рамках учебной задачи AuthService использует собственную stateless-схему аутентификации.
+Пользователи и проверка пароля управляются ASP.NET Core Identity. После успешного входа backend выдаёт браузеру cookie схемы `Identity.Application`. Cookie содержит защищённый authentication ticket с claims пользователя; браузер отправляет её на последующие запросы. Frontend не сохраняет пароль, токен или cookie в `localStorage`, `sessionStorage` или JavaScript-переменных.
 
-Клиент передаёт идентификатор пользователя в HTTP-заголовке:
+### Auth API
 
-```http
-Authorization: Bearer <plain identifier>
-```
+| Endpoint | Поведение |
+| --- | --- |
+| `POST /auth/register` | Создаёт аккаунт через Identity. После регистрации cookie не выдаётся; пользователь переходит на `/login`. |
+| `POST /auth/login` | Проверяет email и пароль с защитой lockout. При успехе выдаёт persistent cookie. Неизвестный email и неверный пароль возвращают одинаковый ответ. |
+| `GET /auth/me` | Возвращает данные текущего пользователя из claims; без действующей cookie отвечает `401`. |
+| `POST /auth/logout` | Требует действующую cookie, завершает сессию и возвращает `200`. |
 
-Например:
+Ограничение доступа возвращает `403`; API не перенаправляет запросы на HTML-страницу входа. Cookie содержит claims `sub`, `email`, `name` и `security_stamp`. `security_stamp` позволяет Identity отзывать ранее выданные сессии, например после смены пароля.
 
-```http
-Authorization: Bearer 01a22cab-689e-7b31-8d0a-03eaa8818621
-```
+### Параметры cookie и пароля
 
-В этой учебной реализации значение после `Bearer` — это обычный `userId` в формате GUID. Backend извлекает идентификатор, находит пользователя через `UserManager`, а затем создаёт `ClaimsPrincipal` с claims `NameIdentifier` и `Email`.
+- Срок жизни persistent cookie — 7 дней; sliding expiration продлевает срок при активности пользователя.
+- `HttpOnly` запрещает JavaScript читать cookie.
+- `SameSite=Lax` ограничивает отправку cookie в межсайтовых запросах и снижает риск CSRF.
+- В `Development` cookie работает по локальному HTTP. В остальных окружениях установлен `Secure`, поэтому требуется HTTPS.
+- Пароль должен быть не короче 8 символов и соответствовать требованиям Identity: заглавная и строчная буквы, цифра и не буквенно-цифровой символ. Email должен быть уникальным.
 
-Схема является stateless: backend не хранит отдельную серверную сессию и не выполняет logout на своей стороне. Frontend хранит идентификатор только в `sessionStorage`, добавляет его к защищённым запросам и удаляет при logout или при ответе `401 Unauthorized`.
+### Поток запроса и same-origin в Docker
 
-> **Важно:** эта схема предназначена только для обучения. Она не использует подпись, шифрование, HMAC или JWT и запрещена для production. В дальнейшем она будет заменена на Cookie/JWT authentication в рамках AUTH-4.
+Frontend отправляет запросы на относительные URL `/api/auth/...` с `credentials: "include"`. В Docker Compose браузер обращается к одному origin — `http://localhost`; Nginx передаёт `/api/*` сервису backend, удаляя префикс `/api`. Поэтому браузер получает и отправляет cookie для того же origin, а frontend и API не требуют отдельной настройки CORS.
 
-Для защищённых endpoints middleware должен быть подключён в следующем порядке:
+При локальном запуске Next.js rewrite направляет `/api/*` на адрес `BACKEND_URL` (по умолчанию `http://localhost:8080`; для backend на другом порту задайте, например, `BACKEND_URL=http://localhost:5287`). Браузер по-прежнему обращается к frontend origin, а Next.js проксирует запрос к backend.
 
-```csharp
-app.UseAuthentication();
-app.UseAuthorization();
-```
+Compose-файл предназначен для разработки и запускает API с `ASPNETCORE_ENVIRONMENT=Development` по HTTP. Для production необходимо завершать TLS на внешнем reverse proxy и запускать API в окружении `Production`, чтобы cookie получала флаг `Secure`. Production TLS-конфигурация Nginx в этом репозитории не задаётся.
 
-`UseAuthentication()` читает credentials и формирует `HttpContext.User`. Затем `UseAuthorization()` проверяет, разрешён ли доступ к endpoint’у, например отмеченному атрибутом `[Authorize]`.
+`UseAuthentication()` должен выполняться до `UseAuthorization()`. Первый middleware восстанавливает principal из cookie и назначает его в `HttpContext.User`; второй применяет правила `[Authorize]` и использует настроенные для API ответы `401` и `403`.
 
 ## Архитектурные правила
 

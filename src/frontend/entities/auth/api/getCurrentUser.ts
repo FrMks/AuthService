@@ -1,13 +1,12 @@
-import { getAuthToken } from "@/entities/auth/lib/tokenStorage";
 import type { CurrentUser } from "@/entities/auth/model/types";
 
 export async function getCurrentUser(): Promise<CurrentUser> {
-    const token = getAuthToken();
-
+    // credentials: "include" разрешает браузера автоматически
+    // прикрепить HttpOnly (это защита от XSS (XSS - это атака через подделку запроса)) cookie Identity (это аутентификационный cookie)
+    // к cross-origin/fetch-запросу (cross-origin это запрос к другому домену).
+    // JavaScript не читает cookie и не хранит authentication credentials (credentials это аутентификационные учетные данные) вручную.
     const response = await fetch("/api/auth/me", {
-        headers: {
-            Authorization: `Bearer ${token}`,
-        },
+        credentials: "include",
     });
 
     if (!response.ok) {

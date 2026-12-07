@@ -22,6 +22,8 @@ export async function register(
       // Сообщаем backend, что тело запроса содержит JSON.
       "Content-Type": "application/json",
     },
+    // Разрешаем браузеру автоматически отправлять cookie вместе с auth-запросом.
+    credentials: "include",
     // JSON.stringify сериализует JavaScript-объект в JSON-строку.
     body: JSON.stringify(request),
   });

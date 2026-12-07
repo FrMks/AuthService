@@ -2,9 +2,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using AuthService.Contracts;
 using AuthService.Domain;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace AuthService.Api.Auth;
 
@@ -17,15 +20,24 @@ namespace AuthService.Api.Auth;
 public sealed class AuthController : ControllerBase
 {
     private readonly UserManager<Account> _userManager;
+    private readonly IOptions<IdentityOptions> _identityOptions;
 
-    public AuthController(UserManager<Account> userManager)
+    // SignInManager нужен для проверки пароля и выдачи cookie после успешного входа.
+    private readonly SignInManager<Account> _signInManager;
+
+    public AuthController(
+        UserManager<Account> userManager,
+        IOptions<IdentityOptions> identityOptions,
+        SignInManager<Account> signInManager)
     {
         _userManager = userManager;
+        _identityOptions = identityOptions;
+        _signInManager = signInManager;
     }
 
     [AllowAnonymous]
     [HttpPost("register")]
-    public async Task<IActionResult> Register(RegisterRequest request)
+    public async Task<IActionResult> Register(AuthService.Contracts.RegisterRequest request)
     {
         if (request is null ||
             string.IsNullOrWhiteSpace(request.Email) ||
@@ -41,34 +53,118 @@ public sealed class AuthController : ControllerBase
             CreatedAt = DateTimeOffset.UtcNow
         };
 
+        // CreateAsync сохраняет аккаунт и проверяет пароль по настроенной политике Identity.
+        // В отличие от входа, создание аккаунта не выдаёт authentication cookie.
         var result = await _userManager
             .CreateAsync(account, request.Password)
             .ConfigureAwait(false);
 
         if (!result.Succeeded)
-            return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
+        {
+            // Возвращаем общий ответ, чтобы не раскрывать детали проверки учетной записи
+            return BadRequest(new { message = "Registration failed." });
+        }
 
+        // Регистрация только создает пользователя.
+        // Cookie будет выдана отдельно после успешного login через SignInManager.
         return Ok(new
         {
             userId = account.Id,
-            token = account.Id.ToString()
         });
+    }
+
+    // AllowAnonymous позволяет не требовать авторизации для этого метода.
+    // Без него ASP.NET Core будет требовать авторизации для всех методов контроллера, если в приложении включена авторизация.
+    [AllowAnonymous]
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(AuthService.Contracts.LoginRequest request)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Email) ||
+            string.IsNullOrWhiteSpace(request.Password))
+        {
+            return Unauthorized(new { message = "Invalid email or password." });
+        }
+
+        // FindByEmailAsync ищет пользователя в Identity-хранилище по нормализованному email.
+        var account = await _userManager
+            .FindByEmailAsync(request.Email)
+            .ConfigureAwait(false);
+
+        // Для неизвестного email и неверного пароля возвращаем одинаковый ответ,
+        // чтобы не помогать выяснять, зарегистрирован ли адрес.
+        if (account is null || !account.IsActive)
+            return Unauthorized(new { message = "Invalid email or password." });
+
+        // CheckPasswordSignInAsync проверяет пароль и при lockoutOnFailure увеличивает счётчик ошибок,
+        // временно блокируя вход после достижения настроенного лимита. Метод сам cookie не выдаёт.
+        var signInResult = await _signInManager
+            .CheckPasswordSignInAsync(
+                account,
+                request.Password,
+                lockoutOnFailure: true)
+            .ConfigureAwait(false);
+
+        if (!signInResult.Succeeded)
+            return Unauthorized(new { message = "Invalid email or password." });
+
+        // IsPersistent просит cookie-схему сохранить cookie после закрытия браузера.
+        // Её срок действия задаётся в ConfigureApplicationCookie.
+        var authenticationProperties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+        };
+
+        // SignInWithClaimsAsync создаёт authentication ticket и передаёт его cookie-схеме Identity.Application.
+        // ClaimsPrincipal представляет пользователя и содержит одну или несколько identities;
+        // каждая ClaimsIdentity содержит claims — утверждения об этой identity.
+        // ClaimsPrincipal (представляет пользователя целиком; он содержит одну или несколько ClaimsIdentity) (текущий пользователь):
+        // └── ClaimsIdentity (аутентифицированная Identity-сессия)
+        //     ├── claim: user ID
+        //     ├── claim: email
+        //     ├── claim: имя
+        //     └── claim: security stamp
+        // Identity уже формирует стандартные claims через IUserClaimsPrincipalFactory<Account>,
+        // используя типы, настроенные в IdentityOptions.ClaimsIdentity (отдельные сведенияя о пользователе).
+        // Пустой список не добавляет дубликаты и позволяет передать дополнительные claims позже.
+        await _signInManager
+            .SignInWithClaimsAsync(
+                account,
+                authenticationProperties,
+                Array.Empty<Claim>())
+            .ConfigureAwait(false);
+
+        return Ok();
     }
 
     [Authorize]
     [HttpGet("me")]
     public IActionResult GetCurrentUser()
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        // Настройки Identity задают типы claims, используемые в principal текущего пользователя.
+        var claimsIdentity = _identityOptions.Value.ClaimsIdentity;
 
-        var email = User.FindFirstValue(ClaimTypes.Email);
+        // FindFirstValue читает из ClaimsPrincipal значение claim с указанным типом.
+        var email = User.FindFirstValue(claimsIdentity.EmailClaimType);
+        var userIdValue = User.FindFirstValue(claimsIdentity.UserIdClaimType);
 
-        if (!Guid.TryParse(userIdValue, out var userId) || 
+        if (!Guid.TryParse(userIdValue, out var userId) ||
             string.IsNullOrWhiteSpace(email))
         {
             return Unauthorized();
         }
 
         return Ok(new CurrentUserResponse(userId, email));
+    }
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        // SignOutAsync завершает текущую Identity-сессию и отправляет браузеру
+        // инструкцию удалить cookie аутентификации.
+        await _signInManager.SignOutAsync().ConfigureAwait(false);
+
+        return Ok();
     }
 }
