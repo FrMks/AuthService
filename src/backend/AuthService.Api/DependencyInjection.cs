@@ -3,6 +3,7 @@ using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AuthService.Api;
 
@@ -63,7 +64,43 @@ internal static class ApiServiceCollectionExtensions
             .AddAuthentication()
             .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
             {
-                // Проверочные параметры JWT настроим отдельным шагом.
+                // Берём ожидаемого издателя токена из секции Jwt в конфигурации.
+                var jwtIssuer = configuration["Jwt:Issuer"];
+
+                // Берём ожидаемого получателя токена из секции Jwt в конфигурации.
+                var jwtAudience = configuration["Jwt:Audience"];
+
+                // Оставляем имена claims такими, как они записаны в токене:
+                // например, sub не будет автоматически переименован в длинный URI.
+                options.MapInboundClaims = false;
+
+                // Задаём правила, по которым Bearer-обработчик решает, доверять ли токену.
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    // Включаем проверку издателя и указываем допустимое значение iss.
+                    ValidateIssuer = true,
+                    ValidIssuer = jwtIssuer,
+
+                    // Включаем проверку получателя и указываем допустимое значение aud.
+                    ValidateAudience = true,
+                    ValidAudience = jwtAudience,
+
+                    // Отклоняем токен, если его срок действия завершился.
+                    ValidateLifetime = true,
+
+                    // Не добавляем допуск ко времени истечения exp.
+                    ClockSkew = TimeSpan.Zero,
+
+                    // Требуем проверять криптографическую подпись токена.
+                    // Сам ключ подписи будет добавлен при настройке SigningKey.
+                    ValidateIssuerSigningKey = true,
+
+                    // Указываем, какой claim считать именем пользователя в ClaimsPrincipal.
+                    NameClaimType = "name",
+
+                    // Указываем тип claim, используемый для проверки ролей.
+                    RoleClaimType = "role",
+                };
             });
 
         // ConfigureApplicationCookie настраивает Identity.Application — схему, которая выдаёт
