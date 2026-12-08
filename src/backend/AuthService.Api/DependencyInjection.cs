@@ -1,4 +1,5 @@
 using System.Text;
+using AuthService.Api.Auth;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
@@ -62,6 +63,13 @@ internal static class ApiServiceCollectionExtensions
 
         // Объект ключа будет передан JWT Bearer-обработчику для проверки подписи.
         var signingKey = new SymmetricSecurityKey(signingKeyBytes);
+
+        services.AddSingleton<IJwtTokenService>(
+            new JwtTokenService(
+                jwtIssuer,
+                jwtAudience,
+                jwtExpireMinutes.Value,
+                signingKey));
 
         services.AddPostgresInfrastructure(configuration);
 
