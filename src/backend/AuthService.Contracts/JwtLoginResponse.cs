@@ -1,5 +1,5 @@
 namespace AuthService.Contracts;
 
 public sealed record JwtLoginResponse(
-    string AccesToken,
+    string AccessToken,
     DateTimeOffset ExpiresAt);

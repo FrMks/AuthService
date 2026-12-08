@@ -143,7 +143,7 @@ public sealed class AuthController : ControllerBase
         return Ok();
     }
 
-    [Authorize]
+    [Authorize(AuthenticationSchemes = "Identity.Application,Bearer")]
     [HttpGet("me")]
     public IActionResult GetCurrentUser()
     {
