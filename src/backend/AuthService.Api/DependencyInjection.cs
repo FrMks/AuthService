@@ -1,6 +1,7 @@
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 
 namespace AuthService.Api;
@@ -57,6 +58,13 @@ internal static class ApiServiceCollectionExtensions
             // Подключает стандартную генерацию и проверку одноразовых кодов Identity,
             // например для ссылок подтверждения email и сброса пароля.
             .AddDefaultTokenProviders();
+
+        services
+            .AddAuthentication()
+            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                // Проверочные параметры JWT настроим отдельным шагом.
+            });
 
         // ConfigureApplicationCookie настраивает Identity.Application — схему, которая выдаёт
         // cookie сессии и восстанавливает пользователя для защищённых endpoint'ов.
