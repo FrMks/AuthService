@@ -2,7 +2,6 @@ using AuthService.Application.Features.Demo.GetDemo;
 using AuthService.Contracts.Demo;
 using CSharpFunctionalExtensions;
 using Microsoft.AspNetCore.Mvc;
-using System.Diagnostics.CodeAnalysis;
 using Shared;
 using Shared.Framework.EndpointResults;
 using Wolverine;
@@ -11,10 +10,6 @@ namespace AuthService.Api.Features.Demo.GetDemo;
 
 [ApiController]
 [Route("api/demo")]
-[SuppressMessage(
-    "Design",
-    "CA1515",
-    Justification = "ASP.NET Core MVC discovers controllers through public types.")]
 public sealed class GetDemoController : ControllerBase
 {
     [HttpGet]

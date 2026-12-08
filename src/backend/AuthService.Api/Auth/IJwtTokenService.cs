@@ -2,9 +2,9 @@ using AuthService.Domain;
 
 namespace AuthService.Api.Auth;
 
-internal interface IJwtTokenService
+public interface IJwtTokenService
 {
     IssuedJwt CreateToken(Account account);
 }
 
-internal sealed record IssuedJwt(string AccessToken, DateTimeOffset ExpiresAt);
+public sealed record IssuedJwt(string AccessToken, DateTimeOffset ExpiresAt);
