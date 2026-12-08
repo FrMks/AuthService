@@ -2,3 +2,7 @@ root = true
 
 [*.cs]
 dotnet_diagnostic.CA1515.severity = none
+
+[tests/**/*.cs]
+# xUnit manages the synchronization context for asynchronous tests.
+dotnet_diagnostic.CA2007.severity = none
