@@ -8,10 +8,9 @@
 
 Требования: Docker Desktop, .NET SDK 10 и Node.js для локальной разработки.
 
-Из корня репозитория выполните:
+Скопируйте `.env.example` в `.env` и задайте `JWT_SIGNING_KEY` случайным секретом длиной не менее 32 байт. Затем из корня репозитория выполните:
 
 ```powershell
-Copy-Item .env.example .env
 docker compose up --build
 ```
 
@@ -123,8 +122,8 @@ nuget.config                 # NuGet.org и GitHub Packages
 | Endpoint | Поведение |
 | --- | --- |
 | `POST /auth/register` | Создаёт аккаунт через Identity. После регистрации cookie не выдаётся; пользователь переходит на `/login`. |
-| `POST /auth/login` | Проверяет email и пароль с защитой lockout. При успехе выдаёт persistent cookie. Неизвестный email и неверный пароль возвращают одинаковый ответ. |
-| `GET /auth/me` | Возвращает данные текущего пользователя из claims; без действующей cookie отвечает `401`. |
+| `POST /auth/login` | Проверяет email и пароль с защитой lockout. По умолчанию выдаёт cookie. С `?useJwt=true` возвращает `accessToken` и `expiresAt`. Неизвестный email и неверный пароль возвращают одинаковый ответ. |
+| `GET /auth/me` | Возвращает данные пользователя при действующей cookie или заголовке `Authorization: Bearer <token>`. Без действующей аутентификации отвечает `401`. |
 | `POST /auth/logout` | Требует действующую cookie, завершает сессию и возвращает `200`. |
 
 Ограничение доступа возвращает `403`; API не перенаправляет запросы на HTML-страницу входа. Cookie содержит claims `sub`, `email`, `name` и `security_stamp`. `security_stamp` позволяет Identity отзывать ранее выданные сессии, например после смены пароля.

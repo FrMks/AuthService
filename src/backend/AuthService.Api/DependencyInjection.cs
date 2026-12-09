@@ -1,7 +1,11 @@
+using System.Text;
+using AuthService.Api.Auth;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AuthService.Api;
 
@@ -17,6 +21,55 @@ internal static class ApiServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+
+        // Читаем параметры, общие для создания и проверки JWT, из конфигурации приложения.
+        // SigningKey поступает из переменной окружения Jwt__SigningKey, а не из appsettings.json.
+        // ExpireMinutes ограничивает время жизни access-токена.
+        var jwtIssuer = configuration["Jwt:Issuer"];
+        var jwtAudience = configuration["Jwt:Audience"];
+        var jwtSigningKey = configuration["Jwt:SigningKey"];
+        var jwtExpireMinutes = configuration.GetValue<int?>("Jwt:ExpireMinutes");
+
+        if (string.IsNullOrWhiteSpace(jwtIssuer))
+        {
+            throw new InvalidOperationException("JWT issuer is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtAudience))
+        {
+            throw new InvalidOperationException("JWT audience is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtSigningKey))
+        {
+            throw new InvalidOperationException("JWT signing key is not configured.");
+        }
+
+        // HS256 работает с байтами ключа, поэтому переводим строку конфигурации в UTF-8.
+        var signingKeyBytes = Encoding.UTF8.GetBytes(jwtSigningKey);
+
+        // HS256 требует ключ не короче 256 бит (32 байта); проверяем это при старте, а не при первом запросе.
+        if (signingKeyBytes.Length < 32)
+        {
+            throw new InvalidOperationException(
+                "JWT signing key must be at least 32 bytes long for HS256.");
+        }
+
+        if (jwtExpireMinutes is null or <= 0 or > 30)
+        {
+            throw new InvalidOperationException(
+                "JWT expiration must be between 1 and 30 minutes.");
+        }
+
+        // Объект ключа будет передан JWT Bearer-обработчику для проверки подписи.
+        var signingKey = new SymmetricSecurityKey(signingKeyBytes);
+
+        services.AddSingleton<IJwtTokenService>(
+            new JwtTokenService(
+                jwtIssuer,
+                jwtAudience,
+                jwtExpireMinutes.Value,
+                signingKey));
 
         services.AddPostgresInfrastructure(configuration);
 
@@ -57,6 +110,45 @@ internal static class ApiServiceCollectionExtensions
             // Подключает стандартную генерацию и проверку одноразовых кодов Identity,
             // например для ссылок подтверждения email и сброса пароля.
             .AddDefaultTokenProviders();
+
+        services
+            .AddAuthentication()
+            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                // Оставляем имена claims такими, как они записаны в токене:
+                // например, sub не будет автоматически переименован в длинный URI.
+                options.MapInboundClaims = false;
+
+                // Задаём правила, по которым Bearer-обработчик решает, доверять ли токену.
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    // Включаем проверку издателя и указываем допустимое значение iss.
+                    ValidateIssuer = true,
+                    ValidIssuer = jwtIssuer,
+
+                    // Включаем проверку получателя и указываем допустимое значение aud.
+                    ValidateAudience = true,
+                    ValidAudience = jwtAudience,
+
+                    // Отклоняем токен, если его срок действия завершился.
+                    ValidateLifetime = true,
+
+                    // Не добавляем допуск ко времени истечения exp.
+                    ClockSkew = TimeSpan.Zero,
+
+                    // Требуем проверять криптографическую подпись токена.
+                    ValidateIssuerSigningKey = true,
+
+                    // Указываем, какой claim считать именем пользователя в ClaimsPrincipal.
+                    NameClaimType = "name",
+
+                    // Указываем тип claim, используемый для проверки ролей.
+                    RoleClaimType = "role",
+
+                    // Ключ, которым проверяется подпись токена; берётся из Jwt__SigningKey.
+                    IssuerSigningKey = signingKey,
+                };
+            });
 
         // ConfigureApplicationCookie настраивает Identity.Application — схему, которая выдаёт
         // cookie сессии и восстанавливает пользователя для защищённых endpoint'ов.

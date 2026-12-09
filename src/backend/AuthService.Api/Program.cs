@@ -10,6 +10,26 @@ using AuthService.Domain;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// При локальном запуске берём ключ из .env, если он ещё не задан в конфигурации.
+if (builder.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(builder.Configuration["Jwt:SigningKey"]))
+{
+    var dotenvPath = Path.GetFullPath(
+        Path.Combine(builder.Environment.ContentRootPath, "..", "..", "..", ".env"));
+
+    if (File.Exists(dotenvPath))
+    {
+        const string keyPrefix = "JWT_SIGNING_KEY=";
+        var keyLine = File.ReadLines(dotenvPath).FirstOrDefault(
+            line => line.StartsWith(keyPrefix, StringComparison.Ordinal));
+
+        if (keyLine is not null)
+        {
+            builder.Configuration["Jwt:SigningKey"] = keyLine[keyPrefix.Length..].Trim();
+        }
+    }
+}
+
 // Подключаем Serilog как основной провайдер логирования приложения
 // Настройки Serilog читаются из appsettings.json и переменных окружения
 builder.Host.UseSerilog((context, configuration) =>

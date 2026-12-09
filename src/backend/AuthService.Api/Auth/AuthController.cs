@@ -1,11 +1,9 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using AuthService.Contracts;
 using AuthService.Domain;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -13,10 +11,6 @@ namespace AuthService.Api.Auth;
 
 [ApiController]
 [Route("auth")]
-[SuppressMessage(
-    "Design",
-    "CA1515",
-    Justification = "ASP.NET Core MVC requires public controllers for discovery.")]
 public sealed class AuthController : ControllerBase
 {
     private readonly UserManager<Account> _userManager;
@@ -25,19 +19,23 @@ public sealed class AuthController : ControllerBase
     // SignInManager нужен для проверки пароля и выдачи cookie после успешного входа.
     private readonly SignInManager<Account> _signInManager;
 
+    private readonly IJwtTokenService _jwtTokenService;
+
     public AuthController(
         UserManager<Account> userManager,
         IOptions<IdentityOptions> identityOptions,
-        SignInManager<Account> signInManager)
+        SignInManager<Account> signInManager,
+        IJwtTokenService jwtTokenService)
     {
         _userManager = userManager;
         _identityOptions = identityOptions;
         _signInManager = signInManager;
+        _jwtTokenService = jwtTokenService;
     }
 
     [AllowAnonymous]
     [HttpPost("register")]
-    public async Task<IActionResult> Register(AuthService.Contracts.RegisterRequest request)
+    public async Task<IActionResult> Register(RegisterRequest request)
     {
         if (request is null ||
             string.IsNullOrWhiteSpace(request.Email) ||
@@ -77,7 +75,9 @@ public sealed class AuthController : ControllerBase
     // Без него ASP.NET Core будет требовать авторизации для всех методов контроллера, если в приложении включена авторизация.
     [AllowAnonymous]
     [HttpPost("login")]
-    public async Task<IActionResult> Login(AuthService.Contracts.LoginRequest request)
+    public async Task<IActionResult> Login(
+        LoginRequest request,
+        [FromQuery] bool useJwt = false)
     {
         if (request is null ||
             string.IsNullOrWhiteSpace(request.Email) ||
@@ -108,6 +108,12 @@ public sealed class AuthController : ControllerBase
         if (!signInResult.Succeeded)
             return Unauthorized(new { message = "Invalid email or password." });
 
+        if (useJwt)
+        {
+            var token = _jwtTokenService.CreateToken(account);
+            return Ok(new JwtLoginResponse(token.AccessToken, token.ExpiresAt));
+        }
+
         // IsPersistent просит cookie-схему сохранить cookie после закрытия браузера.
         // Её срок действия задаётся в ConfigureApplicationCookie.
         var authenticationProperties = new AuthenticationProperties
@@ -137,7 +143,7 @@ public sealed class AuthController : ControllerBase
         return Ok();
     }
 
-    [Authorize]
+    [Authorize(AuthenticationSchemes = "Identity.Application,Bearer")]
     [HttpGet("me")]
     public IActionResult GetCurrentUser()
     {
