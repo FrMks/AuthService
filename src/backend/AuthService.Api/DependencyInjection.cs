@@ -55,10 +55,10 @@ internal static class ApiServiceCollectionExtensions
                 "JWT signing key must be at least 32 bytes long for HS256.");
         }
 
-        if (jwtExpireMinutes is null or <= 0 or > 30)
+        if (jwtExpireMinutes is null or < 5 or > 15)
         {
             throw new InvalidOperationException(
-                "JWT expiration must be between 1 and 30 minutes.");
+                "JWT expiration must be between 5 and 15 minutes.");
         }
 
         // Объект ключа будет передан JWT Bearer-обработчику для проверки подписи.

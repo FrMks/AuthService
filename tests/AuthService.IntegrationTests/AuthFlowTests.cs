@@ -48,7 +48,7 @@ public sealed class AuthFlowTests
         Assert.Equal(email, token.GetClaim("email").Value);
         Assert.Equal(email, token.GetClaim("name").Value);
         Assert.False(string.IsNullOrWhiteSpace(token.GetClaim("security_stamp").Value));
-        Assert.Equal(TimeSpan.FromMinutes(20), token.ValidTo - token.IssuedAt);
+        Assert.Equal(TimeSpan.FromMinutes(10), token.ValidTo - token.IssuedAt);
         Assert.Equal(token.ValidTo, payload.GetProperty("expiresAt").GetDateTimeOffset().UtcDateTime);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.EncodedToken);
@@ -140,7 +140,6 @@ public sealed class AuthFlowTests
                     ["Jwt:SigningKey"] = signingKey,
                     ["Jwt:Issuer"] = TokenAudience,
                     ["Jwt:Audience"] = TokenAudience,
-                    ["Jwt:ExpireMinutes"] = "20",
                     ["ConnectionStrings:AuthDbConnection"] = "Host=unused;Database=unused",
                 }));
             return base.CreateHost(builder);
