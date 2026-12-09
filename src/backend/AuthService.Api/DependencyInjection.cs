@@ -1,5 +1,6 @@
 using System.Text;
 using AuthService.Api.Auth;
+using AuthService.Application.Features.Auth;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres;
 using AuthService.Infrastructure.Postgres.Persistence;

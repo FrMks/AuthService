@@ -1,3 +1,4 @@
+using AuthService.Application.Features.Auth;
 using AuthService.Infrastructure.Postgres.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +32,8 @@ public static class PostgresServiceCollectionExtensions
                 npgsqlOptions => npgsqlOptions.MigrationsHistoryTable(
                     "__EFMigrationsHistory",
                     "auth")));
+
+        services.AddScoped<IRefreshSessionRepository, RefreshSessionRepository>();
 
         return services;
     }

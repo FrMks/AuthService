@@ -13,6 +13,7 @@ public sealed class AuthDbContext(
     // Контекст уже предоставляет Users, Roles и наборы для встроенных Identity-сущностей.
     // Accounts — удобный прикладной алиас к Users для кода AuthService.
     public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

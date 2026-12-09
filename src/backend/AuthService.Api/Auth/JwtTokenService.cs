@@ -1,3 +1,5 @@
+using AuthService.Application.Features.Auth;
+using AuthService.Contracts;
 using AuthService.Domain;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;

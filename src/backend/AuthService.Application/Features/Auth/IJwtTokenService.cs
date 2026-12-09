@@ -1,10 +1,9 @@
+using AuthService.Contracts;
 using AuthService.Domain;
 
-namespace AuthService.Api.Auth;
+namespace AuthService.Application.Features.Auth;
 
 public interface IJwtTokenService
 {
     IssuedJwt CreateToken(Account account);
 }
-
-public sealed record IssuedJwt(string AccessToken, DateTimeOffset ExpiresAt);

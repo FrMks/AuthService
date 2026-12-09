@@ -1,6 +1,7 @@
 using AuthService.Api;
 using AuthService.Infrastructure.Postgres.Persistence;
 using AuthService.Application.Features.Demo.GetDemo;
+using JasperFx.CodeGeneration.Model;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Shared.Framework.Middlewares;
@@ -51,6 +52,9 @@ builder.Host.UseWolverine(options =>
     // а не в основном API assembly
     options.ApplicationAssembly = typeof(GetDemoQueryHandler).Assembly;
 
+    // Если зависимость создаётся фабрикой, Wolverine может получить её из DI.
+    options.ServiceLocationPolicy = ServiceLocationPolicy.AllowedButWarn;
+
     // Пока используем Wolverine только внутри процесса
     // RabbitMQ, очереди и durable messaging пока не включаем
     options.Durability.Mode = DurabilityMode.MediatorOnly;
@@ -76,6 +80,9 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+// Прокси сохраняют /api, чтобы Path refresh-cookie совпал с URL в браузере.
+app.UsePathBase("/api");
 
 using (var scope = app.Services.CreateScope())
 {
@@ -123,6 +130,8 @@ app.UseSerilogRequestLogging(options =>
     };
 });
 
+// Добавлен потому что используется app.UsePathBase("/api"), чтобы прокси сохраняли /api, а Swagger UI не умеет работать с PathBase. Поэтому Swagger UI будет доступен по /api/swagger.
+app.UseRouting();
 // Восстанавливает principal из Identity cookie и назначает его в HttpContext.User.
 app.UseAuthentication();
 // Проверяет [Authorize] по principal, который установил UseAuthentication.
