@@ -1,6 +1,6 @@
 using AuthService.Api;
 using AuthService.Infrastructure.Postgres.Persistence;
-using AuthService.Application.Features.Demo.GetDemo;
+using AuthService.Application.Features.Auth;
 using JasperFx.CodeGeneration.Model;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -50,7 +50,7 @@ builder.Host.UseWolverine(options =>
 {
     // Handler находится в Application assembly,
     // а не в основном API assembly
-    options.ApplicationAssembly = typeof(GetDemoQueryHandler).Assembly;
+    options.ApplicationAssembly = typeof(LoginHandler).Assembly;
 
     // Если зависимость создаётся фабрикой, Wolverine может получить её из DI.
     options.ServiceLocationPolicy = ServiceLocationPolicy.AllowedButWarn;

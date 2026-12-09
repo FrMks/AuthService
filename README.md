@@ -20,7 +20,6 @@ docker compose up --build
 
 - frontend: <http://localhost>;
 - health check через Nginx: <http://localhost/api/health>;
-- demo API через Nginx: <http://localhost/api/demo>;
 - Swagger backend: <http://localhost:8080/swagger/index.html>.
 
 Остановка стека:

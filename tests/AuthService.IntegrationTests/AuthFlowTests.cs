@@ -100,15 +100,6 @@ public sealed class AuthFlowTests
     }
 
     [Fact]
-    public async Task DemoRemainsAvailableUnderApiPrefix()
-    {
-        await using var factory = new AuthFactory(TestKey);
-        using var client = factory.CreateClient();
-        using var response = await client.GetAsync(new Uri("/api/demo", UriKind.Relative));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
     public async Task JwtLoginRejectsWrongPassword()
     {
         await using var factory = new AuthFactory(TestKey);
