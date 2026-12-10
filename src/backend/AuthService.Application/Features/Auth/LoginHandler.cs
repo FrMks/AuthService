@@ -48,11 +48,13 @@ public static class LoginHandler
             return new LoginResult(true);
         }
 
-        var access = jwtTokenService.CreateToken(account);
+        // Идентификатор входа записываем в JWT как sid, а в БД — как FamilyId.
+        // У первой refresh-записи Id совпадает с ним. При ротации меняется только Id записи.
+        var sessionId = Guid.NewGuid();
+        var access = jwtTokenService.CreateToken(account, sessionId);
         var refresh = RefreshToken.Generate();
         var now = DateTimeOffset.UtcNow;
         var expiresAt = now.AddDays(7);
-        var sessionId = Guid.NewGuid();
 
         await refreshSessions.AddAsync(new RefreshSession
         {

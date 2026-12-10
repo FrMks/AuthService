@@ -30,7 +30,8 @@ public static class RefreshHandler
         if (rotated is not { } session)
             return new RefreshResult(null);
 
-        var access = jwtTokenService.CreateToken(session.Account);
+        // Новый refresh получает отдельный Id, но новый access сохраняет sid этого входа.
+        var access = jwtTokenService.CreateToken(session.Account, session.FamilyId);
         return new RefreshResult(new JwtSession(access, refresh, session.ExpiresAt));
     }
 }

@@ -13,7 +13,7 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<(Account Account, DateTimeOffset ExpiresAt)?> RotateAsync(
+    public async Task<(Account Account, Guid FamilyId, DateTimeOffset ExpiresAt)?> RotateAsync(
         string presentedHash,
         string replacementHash,
         CancellationToken cancellationToken)
@@ -59,10 +59,8 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
         {
             // Повторное предъявление означает возможную компрометацию. Отзываем
             // оставшиеся токены этого входа и сохраняем прежние отметки отзыва.
-            await dbContext.RefreshSessions
-                .Where(session => session.FamilyId == current.FamilyId && session.RevokedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now),
-                    cancellationToken).ConfigureAwait(false);
+            await RevokeFamilyAsync(current.UserId, current.FamilyId, now, cancellationToken)
+                .ConfigureAwait(false);
 
             // Фиксируем отзыв до возврата результата, который контроллер преобразует в 401.
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -98,6 +96,45 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        return (account, replacement.ExpiresAt);
+        return (account, replacement.FamilyId, replacement.ExpiresAt);
     }
+
+    public async Task RevokeAsync(Guid userId, Guid familyId, CancellationToken cancellationToken)
+    {
+        var transaction = await dbContext.Database
+            .BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
+        await using var transactionScope = transaction.ConfigureAwait(false);
+
+        // Находим первую запись цепочки
+        // Logout использует ту же блокировку первой записи, что и refresh.
+        // Если ротация уже началась, ждём её и отзываем в том числе новый токен.
+        // При входе первая запись получает id = family_id. Условие по id находит
+        // эту запись по первичному ключу, а условие по family_id явно проверяет,
+        // что она принадлежит цепочке, которую отзываем.
+        var roots = await dbContext.RefreshSessions
+            .FromSql($"""
+                SELECT * FROM auth.refresh_sessions
+                WHERE id = {familyId} AND family_id = {familyId} AND user_id = {userId}
+                FOR UPDATE
+                """)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (roots.Count == 0)
+            return;
+
+        await RevokeFamilyAsync(userId, familyId, DateTimeOffset.UtcNow, cancellationToken)
+            .ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<int> RevokeFamilyAsync(
+        Guid userId,
+        Guid familyId,
+        DateTimeOffset revokedAt,
+        CancellationToken cancellationToken) =>
+        dbContext.RefreshSessions
+            .Where(session => session.UserId == userId &&
+                session.FamilyId == familyId && session.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, revokedAt),
+                cancellationToken);
 }

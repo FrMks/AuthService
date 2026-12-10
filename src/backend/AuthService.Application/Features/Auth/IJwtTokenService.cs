@@ -5,5 +5,5 @@ namespace AuthService.Application.Features.Auth;
 
 public interface IJwtTokenService
 {
-    IssuedJwt CreateToken(Account account);
+    IssuedJwt CreateToken(Account account, Guid sessionId);
 }

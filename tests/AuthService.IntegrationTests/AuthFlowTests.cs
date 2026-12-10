@@ -69,6 +69,7 @@ public sealed class AuthFlowTests
         var token = new JsonWebToken(payload.GetProperty("accessToken").GetString()!);
         Assert.Equal(SecurityAlgorithms.HmacSha256, token.Alg);
         Assert.Equal(account.Id.ToString(), token.Subject);
+        Assert.Equal(session.FamilyId.ToString(), token.GetClaim("sid").Value);
         Assert.Equal(TokenAudience, token.Issuer);
         Assert.Contains(TokenAudience, token.Audiences);
         Assert.Equal(email, token.GetClaim("email").Value);
@@ -97,6 +98,20 @@ public sealed class AuthFlowTests
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
         using var afterLogout = await client.GetAsync(new Uri("/auth/me", UriKind.Relative));
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task JwtLogoutRequiresBearerAuthentication()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var (email, _) = await RegisterAsync(client);
+        using var login = await client.PostAsJsonAsync("/auth/login", new LoginRequest(email, Password));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        using var response = await client.PostAsync(new Uri("/auth/jwt/logout", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]

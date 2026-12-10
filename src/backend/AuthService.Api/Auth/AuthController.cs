@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AuthService.Contracts;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -88,6 +89,37 @@ public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> id
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         await bus.InvokeAsync(new LogoutCommand(), cancellationToken).ConfigureAwait(false);
+        return Ok();
+    }
+
+    // Для доступа к этому методу запрос должен прйоти аутентификацию по схеме Bearer
+    // Клиент отправляет Authorization: Bearer <accessToken>
+    // Обработчик Bearer проверяет подпись JWT, срок действия, издателя и получателя.
+    // Если проверка проходит, ASP.NET Core заполняет User данными из токена
+    // JwtLogout читает из User поля sub и sid, чтобы определить пользователя и цепочку refresh-сессии
+    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+    [HttpPost("jwt/logout")]
+    public async Task<IActionResult> JwtLogout(CancellationToken cancellationToken)
+    {
+        // На logout браузер не отправляет refresh-cookie с узким Path.
+        // Берём пользователя и цепочку из уже проверенного Bearer JWT.
+        if (!Guid.TryParse(User.FindFirstValue("sub"), out var userId) || // sub - кто вышел
+            !Guid.TryParse(User.FindFirstValue("sid"), out var sessionId)) // sid - из какого входа
+        {
+            return Unauthorized();
+        }
+
+        await bus.InvokeAsync(new JwtLogoutCommand(userId, sessionId), cancellationToken)
+            .ConfigureAwait(false);
+
+        // Для удаления браузеру нужны то же имя и тот же Path, что при выдаче.
+        Response.Cookies.Delete(RefreshCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Path = Request.PathBase.Add(RefreshPath).Value,
+        });
         return Ok();
     }
 
