@@ -12,6 +12,11 @@ namespace AuthService.Api.Auth;
 [Route("auth")]
 public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> identityOptions) : ControllerBase
 {
+    // Имя, по которому сервер записывает и читает cookie.
+    private const string RefreshCookieName = "refresh_token";
+    // Путь по которому браузер может отправить cookie.
+    private const string RefreshPath = "/auth/jwt/refresh";
+
     [AllowAnonymous]
     [HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request, CancellationToken cancellationToken)
@@ -41,17 +46,25 @@ public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> id
         if (result.Session is not { } session)
             return Ok();
 
-        Response.Headers.CacheControl = "no-store";
-        Response.Cookies.Append("refresh_token", session.Refresh, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Path = Request.PathBase.Add("/auth/jwt/refresh").Value,
-            Expires = session.RefreshExpiresAt,
-        });
+        return IssueJwtResponse(session);
+    }
 
-        return Ok(new JwtLoginResponse(session.Access.AccessToken, session.Access.ExpiresAt));
+    [AllowAnonymous]
+    [HttpPost("jwt/refresh")]
+    public async Task<IActionResult> Refresh(CancellationToken cancellationToken)
+    {
+        // Request — текущий HTTP-запрос к refresh. Cookie читаем из его заголовка Cookie.
+        // Для обновления access может уже истечь. Сессию подтверждает refresh-cookie.
+        if (!Request.Cookies.TryGetValue(RefreshCookieName, out var refresh) ||
+            string.IsNullOrWhiteSpace(refresh))
+        {
+            return Unauthorized();
+        }
+
+        var result = await bus.InvokeAsync<RefreshResult>(new RefreshCommand(refresh), cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Session is JwtSession session ? IssueJwtResponse(session) : Unauthorized();
     }
 
     [Authorize(AuthenticationSchemes = "Identity.Application,Bearer")]
@@ -76,5 +89,30 @@ public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> id
     {
         await bus.InvokeAsync(new LogoutCommand(), cancellationToken).ConfigureAwait(false);
         return Ok();
+    }
+
+    private OkObjectResult IssueJwtResponse(JwtSession session)
+    {
+        // no-store запрещает HTTP-кешам сохранять ответ с токенами для повторного использования.
+        // Браузер всё равно обрабатывает Set-Cookie: cookie хранится отдельно от HTTP-кеша.
+        Response.Headers.CacheControl = "no-store";
+        Response.Cookies.Append(RefreshCookieName, session.Refresh, new CookieOptions
+        {
+            // JavaScript страницы не может прочитать cookie через document.cookie.
+            HttpOnly = true,
+            // Браузер отправляет cookie по HTTPS. Для localhost возможна особая обработка.
+            Secure = true,
+            // Браузер не отправляет cookie с межсайтовым POST. Разрешены некоторые переходы верхнего уровня.
+            SameSite = SameSiteMode.Lax,
+            // Браузер сравнивает Path cookie с путём своего запроса, включая /api, если он есть.
+            // Прокси сохраняет /api, а UsePathBase выделяет его в Request.PathBase.
+            // Через прокси получаем /api/auth/jwt/refresh, напрямую — /auth/jwt/refresh.
+            Path = Request.PathBase.Add(RefreshPath).Value,
+            // Expires задаёт срок cookie в хранилище браузера. no-store на него не влияет.
+            // Используем дату истечения серверной сессии. Сервер всё равно проверяет срок и отзыв.
+            Expires = session.RefreshExpiresAt,
+        });
+
+        return Ok(new JwtLoginResponse(session.Access.AccessToken, session.Access.ExpiresAt));
     }
 }

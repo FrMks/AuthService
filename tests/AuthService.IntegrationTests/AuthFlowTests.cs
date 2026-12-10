@@ -100,6 +100,16 @@ public sealed class AuthFlowTests
     }
 
     [Fact]
+    public async Task RefreshRequiresCookie()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsync(new Uri("/auth/jwt/refresh", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
     public async Task JwtLoginRejectsWrongPassword()
     {
         await using var factory = new AuthFactory(TestKey);

@@ -50,6 +50,8 @@ internal sealed class JwtTokenService(
             Claims = new Dictionary<string, object>
             {
                 ["sub"] = account.Id.ToString(),
+                // Два JWT, выданные в одну секунду, получают разные идентификаторы.
+                ["jti"] = Guid.NewGuid().ToString(),
                 ["email"] = email,
                 ["name"] = userName,
                 ["security_stamp"] = securityStamp,
