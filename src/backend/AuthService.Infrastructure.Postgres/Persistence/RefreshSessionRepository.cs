@@ -18,31 +18,58 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
         string replacementHash,
         CancellationToken cancellationToken)
     {
-        // Первый запрос блокирует строку через Select ... For Update, записывает RevokedAt, созданный новый refresh и фиксирует транзакцию
-        // Второй запрос ждем снятия блокировки. На ReadCommited PostgreSQL после ожидания возвращает ему обновленную версию строки
-        // Второй запрос видит отзыв и возвращает 401
-
-        // Явно выбираем Read Committed, чтобы FOR UPDATE после ожидания прочитал
-        // уже зафиксированную версию строки. При Repeatable Read или Serializable
-        // конкурентное изменение могло бы потребовать повторить всю транзакцию.
+        // При Read Committed запрос после получения блокировки видит изменения,
+        // которые предыдущая транзакция успела зафиксировать.
         var transaction = await dbContext.Database
             .BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
         await using var transactionScope = transaction.ConfigureAwait(false);
 
-        // FOR UPDATE удерживает блокировку строки до завершения транзакции.
-        // Второй запрос с тем же токеном дождётся коммита и увидит отметку отзыва.
-        List<RefreshSession> matches = await dbContext.RefreshSessions
+        // 1. Пришёл действующий B из цепочки A → B. По хэшу находим B и его
+        // FamilyId = A. Блокируем первую запись A, затем заменяем B на C.
+        //
+        // 2. Повторно пришёл уже отозванный A. По хэшу находим A с тем же
+        // FamilyId = A и блокируем ту же строку. Если B успел обновиться до C,
+        // отзыв дождётся завершения ротации и погасит C вместе со всей цепочкой.
+        var roots = await dbContext.RefreshSessions
             .FromSql($"""
-                SELECT * FROM auth.refresh_sessions
-                WHERE token_hash = {presentedHash}
-                FOR UPDATE
+                SELECT root.* FROM auth.refresh_sessions AS root
+                WHERE root.id = (
+                    SELECT session.family_id FROM auth.refresh_sessions AS session
+                    WHERE session.token_hash = {presentedHash}
+                )
+                FOR UPDATE OF root
                 """)
+            .AsNoTracking()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        RefreshSession? current = matches.SingleOrDefault();
+        // Если хэш известен, roots содержит первую запись цепочки даже для
+        // отозванного или истёкшего токена. Если хэш неизвестен, список пуст.
+        // Состояние предъявленного токена проверяем отдельным запросом ниже.
+        if (roots.Count == 0)
+            return null;
 
-        // Проверяем срок после получения блокировки: токен мог истечь, пока запрос ждал.
+        // Читаем предъявленный токен отдельным запросом после ожидания блокировки.
+        var current = await dbContext.RefreshSessions.SingleOrDefaultAsync(
+            session => session.TokenHash == presentedHash,
+            cancellationToken).ConfigureAwait(false);
+        if (current is null)
+            return null;
+
         var now = DateTimeOffset.UtcNow;
-        if (current is null || current.RevokedAt.HasValue || current.ExpiresAt <= now)
+        if (current.RevokedAt.HasValue) // Секрет снова пришел после того, как сервер пометил его отозванным
+        {
+            // Повторное предъявление означает возможную компрометацию. Отзываем
+            // оставшиеся токены этого входа и сохраняем прежние отметки отзыва.
+            await dbContext.RefreshSessions
+                .Where(session => session.FamilyId == current.FamilyId && session.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now),
+                    cancellationToken).ConfigureAwait(false);
+
+            // Фиксируем отзыв до возврата результата, который контроллер преобразует в 401.
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        if (current.ExpiresAt <= now)
             return null;
 
         var account = await dbContext.Accounts.SingleOrDefaultAsync(
