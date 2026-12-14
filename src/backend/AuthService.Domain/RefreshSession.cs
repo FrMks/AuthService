@@ -8,6 +8,16 @@ public sealed class RefreshSession
     public required string TokenHash { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset ExpiresAt { get; init; }
-    public DateTimeOffset? RevokedAt { get; set; }
-    public Guid? ReplacedById { get; set; }
+    public DateTimeOffset? RevokedAt { get; private set; }
+    public Guid? ReplacedById { get; private set; }
+
+    public void Revoke(DateTimeOffset revokedAt, Guid? replacedById = null)
+    {
+        // Повторный отзыв сохраняет исходное время и ссылку на результат ротации.
+        if (RevokedAt.HasValue)
+            return;
+
+        RevokedAt = revokedAt;
+        ReplacedById = replacedById;
+    }
 }

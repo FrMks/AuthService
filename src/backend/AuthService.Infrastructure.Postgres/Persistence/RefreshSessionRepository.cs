@@ -87,10 +87,9 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
             ExpiresAt = current.ExpiresAt,
         };
         dbContext.RefreshSessions.Add(replacement);
-        current.RevokedAt = now;
         // Сохраняем ссылку на токен, выданный взамен. Старая запись с хэшем
         // позволяет распознать повторное предъявление и найти цепочку по FamilyId.
-        current.ReplacedById = replacement.Id;
+        current.Revoke(now, replacement.Id);
 
         // Вставка новой строки и отзыв старой фиксируются вместе.
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -127,14 +126,20 @@ public sealed class RefreshSessionRepository(AuthDbContext dbContext) : IRefresh
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private Task<int> RevokeFamilyAsync(
+    private async Task RevokeFamilyAsync(
         Guid userId,
         Guid familyId,
         DateTimeOffset revokedAt,
-        CancellationToken cancellationToken) =>
-        dbContext.RefreshSessions
+        CancellationToken cancellationToken)
+    {
+        var sessions = await dbContext.RefreshSessions
             .Where(session => session.UserId == userId &&
                 session.FamilyId == familyId && session.RevokedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, revokedAt),
-                cancellationToken);
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var session in sessions)
+            session.Revoke(revokedAt);
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
