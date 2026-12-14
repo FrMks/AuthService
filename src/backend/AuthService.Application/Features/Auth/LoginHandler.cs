@@ -29,10 +29,12 @@ public static class LoginHandler
             return new LoginResult(false);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var account = await userManager.FindByEmailAsync(request.Email).ConfigureAwait(false);
         if (account is null || !account.IsActive)
             return new LoginResult(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
         // Сохраняем политику Identity: неверные пароли учитываются для lockout.
         var signIn = await signInManager
             .CheckPasswordSignInAsync(account, request.Password, lockoutOnFailure: true)
@@ -40,6 +42,7 @@ public static class LoginHandler
         if (!signIn.Succeeded)
             return new LoginResult(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (!command.UseJwt)
         {
             // IsPersistent = true означает, что cookie будет жить дольше текущей сессии браузера (т.е. после закрытия браузера).

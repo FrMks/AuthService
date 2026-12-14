@@ -108,6 +108,7 @@ internal static class ApiServiceCollectionExtensions
             })
             // Подключает хранение пользователей и ролей через EF Core и AuthDbContext.
             .AddEntityFrameworkStores<AuthDbContext>()
+            .AddUserManager<RequestUserManager>()
             // Подключает стандартную генерацию и проверку одноразовых кодов Identity,
             // например для ссылок подтверждения email и сброса пароля.
             .AddDefaultTokenProviders();

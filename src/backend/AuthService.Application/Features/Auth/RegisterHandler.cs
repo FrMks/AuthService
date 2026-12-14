@@ -8,7 +8,8 @@ public static class RegisterHandler
 {
     public static async Task<RegistrationResult> HandleAsync(
         RegisterCommand command,
-        UserManager<Account> userManager)
+        UserManager<Account> userManager,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(userManager);
@@ -27,6 +28,7 @@ public static class RegisterHandler
             UserName = request.Email,
             CreatedAt = DateTimeOffset.UtcNow,
         };
+        cancellationToken.ThrowIfCancellationRequested();
         var result = await userManager.CreateAsync(account, request.Password).ConfigureAwait(false);
 
         return new RegistrationResult(result.Succeeded ? account.Id : null);

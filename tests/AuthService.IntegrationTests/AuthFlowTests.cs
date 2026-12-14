@@ -6,9 +6,12 @@ using System.Text;
 using System.Text.Json;
 using AuthService.Api.Auth;
 using AuthService.Contracts;
+using AuthService.Domain;
 using AuthService.Infrastructure.Postgres.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +28,28 @@ namespace AuthService.IntegrationTests;
 
 public sealed class AuthFlowTests
 {
+    [Fact]
+    public async Task IdentityCreateAsyncObservesRequestCancellation()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var scope = factory.Services.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+        accessor.HttpContext = new DefaultHttpContext { RequestAborted = cancellation.Token };
+
+        try
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            var account = new Account { Email = "cancelled@example.com", UserName = "cancelled@example.com" };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.CreateAsync(account, Password));
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
     private const string Password = "Integration-Test-Password1!";
     private const string TestKey = "integration-only-signing-key-not-for-production";
     private const string TokenAudience = "IntegrationTests";
