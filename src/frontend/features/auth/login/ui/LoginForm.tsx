@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
+import type { AuthMode } from "@/entities/auth/model/types";
 import { login } from "../api/login";
 
 export function LoginForm() {
@@ -10,21 +11,25 @@ export function LoginForm() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submittingMode, setSubmittingMode] = useState<AuthMode | null>(null);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault(); // нужен, чтобы браузер не перезагружал страницу после submit формы
 
         setError("");
-        setIsSubmitting(true);
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        const mode = submitter instanceof HTMLButtonElement && submitter.value === "cookie"
+            ? "cookie"
+            : "jwt";
+        setSubmittingMode(mode);
 
         try {
-            await login({ email, password });
-            router.push("/profile");
+            await login({ email, password }, mode);
+            router.push(mode === "cookie" ? "/profile/cookie" : "/profile");
         } catch {
             setError("Не удалось войти. Проверьте email и пароль.");
         } finally {
-            setIsSubmitting(false);
+            setSubmittingMode(null);
         }
     }
 
@@ -41,7 +46,7 @@ export function LoginForm() {
                 </h1>
 
                 <p className="mt-2 text-sm leading-6 text-slate-500">
-                    Войдите в аккаунт, чтобы открыть профиль.
+                    Выберите, как браузер будет подтверждать вход в профиль.
                 </p>
                 </div>
 
@@ -87,13 +92,24 @@ export function LoginForm() {
                     </p>
                 )}
 
-                <button
-                    className="w-full rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:opacity-60"
-                    type="submit"
-                    disabled={isSubmitting}
-                >
-                    {isSubmitting ? "Входим..." : "Войти"}
-                </button>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                        className="rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60"
+                        type="submit"
+                        value="jwt"
+                        disabled={submittingMode !== null}
+                    >
+                        {submittingMode === "jwt" ? "Входим…" : "Войти через JWT"}
+                    </button>
+                    <button
+                        className="rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60"
+                        type="submit"
+                        value="cookie"
+                        disabled={submittingMode !== null}
+                    >
+                        {submittingMode === "cookie" ? "Входим…" : "Войти через cookie"}
+                    </button>
+                </div>
                 </form>
 
                 <p className="mt-6 text-center text-sm text-slate-500">

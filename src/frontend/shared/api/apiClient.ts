@@ -1,9 +1,163 @@
-import axios from "axios";
+import axios, { type InternalAxiosRequestConfig } from "axios";
 
-export const apiClient = axios.create({
-  // Next.js rewrites this same-origin path to the backend.
+const apiConfig = {
+  // Next.js проксирует запросы с этого же origin на backend.
   baseURL: "/api",
   timeout: 10_000,
-  // Keep the session cookie behavior explicit for every auth request.
   withCredentials: true,
+};
+
+// axios.create возвращает новый Axios экземпляр каждрый раз.
+// оба начинают с одинакого url и timeout, но у каждщого есть свой interceptor (перехватчика)
+export const apiClient = axios.create(apiConfig); // отправляет стандартные запросы, такие как вход в систему, регистрация, cookie-mode profile и /refresh
+export const authApiClient = axios.create(apiConfig); // отправляет JWT защищенный запрос. Он добавляет Authorization: Bearer и может refresh и повторный запрос после 401
+
+export type AccessTokenResponse = {
+  accessToken: string;
+  expiresAt: string;
+};
+
+// Эквивалент type JwtAccessSession = accessToken: string; expiresAt: string; source: "login" | "refresh";
+// Backend отсылает accessToken и expiresAt. Frontend добавляет source 
+// и профиль может показать пришел ли текущий access token из login или это было тихое обновление.
+export type JwtAccessSession = AccessTokenResponse & { source: "login" | "refresh" };
+
+// AuthRequestConfig - добавляет функции учета к запрос Axios
+// InternalAxiosRequestConfig это Axios конфигурация запроса.
+// Он содержит вещи такие как URL, метод и header.
+// Также мы добавляем два оптиональных поля для нашего interceptors (перехватчика)
+type AuthRequestConfig = InternalAxiosRequestConfig & {
+  // фиксирует, к какому сеансу входа относится запрос.
+  // Старый запрос пользователя А ни в коем случае не должен повторяться с использованием токена пользователя В
+  // после нового входа в систему
+  authSessionVersion?: number;
+  // фиксирует, была ли попытка отправки этого запроса повторена после получения ошибки 401
+  // Это предотваращает возникновение цикла повторных попыток
+  authRetried?: boolean;
+};
+
+// Access живёт только в памяти вкладки. Refresh-cookie добавляет сам браузер.
+let accessSession: JwtAccessSession | null = null; // Текущий access JWT, спрк лейсивия и от куда пришел
+// Асинхронная операция выполняющая получение нового токена доступа, если такая операция запущена
+// Первый запрос начинает refresh и хранит promice. Если двва или больше запрос нужен refresh пока HTTP делает запрос
+// Оба получют одинаковый promise.
+// То есть все три ожидают одного и того же результата. Это называется "однопотоквым выполнением"
+let refreshInFlight: Promise<string> | null = null;
+let sessionVersion = 0;
+let sessionEnded = false;
+
+// Файл cookie обновления хранится в хранилище файлов cookie браузера.
+// Когда сервер отправляет запрос Set-Cookie, браузер сохраняет его.
+// При вызове JavaScript функции /api/auth/jwt/refresh браузер проверяет путь
+// и другие атрибуты файлы cookie и автоматически просоединяет его.
+// Аттрибует HttpOnly не позволяет нашему JavaScript считывать значение файла cookie.
+// При этом браузер по-прежнему может отправлять его
+
+export function getAccessSession(): JwtAccessSession | null {
+  return accessSession;
+}
+
+export function setAccessSession(session: JwtAccessSession | null): void {
+  accessSession = session;
+  sessionEnded = session === null;
+  sessionVersion++;
+  refreshInFlight = null;
+}
+
+function refreshAccessToken(): Promise<string> {
+  if (sessionEnded) {
+    return Promise.reject(new Error("JWT-сессия завершена."));
+  }
+
+  // Single-flight: пока refresh в работе, все запросы ждут один и тот же Promise.
+  if (refreshInFlight !== null) {
+    return refreshInFlight;
+  }
+
+  const version = sessionVersion;
+  // Публичный клиент без перехватчиков JWT: 401 самого refresh не запускает новый refresh.
+  refreshInFlight = apiClient.post<AccessTokenResponse>("/auth/jwt/refresh")
+    // .then обрабатывает положительный ответ (ответ AccessTokenResponse)
+    // можно использовать другую запись .then(response => { const data = response.data; ... })
+    .then(({ data }) => { 
+      // Приложение может выйти зи системы или снова вошло в нее во время ожидания ответа от сервера
+      if (version !== sessionVersion) {
+        throw new Error("Сессия сменилась во время обновления.");
+      }
+
+      // data.accessToken означает прочти accessToken, если data существует, иначе верни не найдено
+      // !"" - true      !"token" - false
+      if (typeof data?.accessToken !== "string" || !data.accessToken) {
+        throw new Error("Сервер не вернул access-токен.");
+      }
+
+      // ...data - копирует поля из ответа в новый объект
+      accessSession = { ...data, source: "refresh" };
+      return data.accessToken;
+    })
+    .catch((error: unknown) => {
+      // Ответ от прежней сессии не должен разлогинить пользователя после нового входа.
+      if (version === sessionVersion) {
+        setAccessSession(null);
+        // перенаправляет браузер на стринцу  входа в систему и заменяет текущую запись в истории браузера
+        if (window.location.pathname !== "/login") {
+          window.location.replace("/login");
+        }
+      }
+
+      throw error;
+    })
+    // В случае успеха версия сеанса остаётся неизменной, поэтому `refreshInFlight` принимает значение `null`,
+    // и при необходимости в последующем запросе можно запустить новое обновление.
+    // В случае сбоя для текущего сеанса функция `setAccessSession(null)` уже очистила ссылку.
+    // Если запущен новый сеанс, проверка версии предотвращает очистку обещания этого нового сеанса старой операцией.
+    .finally(() => {
+      if (version === sessionVersion) {
+        refreshInFlight = null;
+      }
+    });
+
+  return refreshInFlight;
+}
+
+// Перехватчик запросов запускается перед отправкой
+authApiClient.interceptors.request.use(async (config: AuthRequestConfig) => {
+  // Если значение authSessionVersion, то будет использоваться sessionVersion
+  const version = config.authSessionVersion ?? sessionVersion;
+  config.authSessionVersion = version;
+
+  // После hard reload память пуста. Первый защищённый запрос ждёт тихого восстановления.
+  // Если память пуста по поводу accessToken, то делает hard reload. ЖДем refreh перед отправкой защищенный запрос
+  const token = accessSession?.accessToken ?? await refreshAccessToken();
+  if (version !== sessionVersion) {
+    throw new Error("Сессия сменилась до отправки запроса.");
+  }
+
+  config.headers.set("Authorization", `Bearer ${token}`);
+  return config;
+});
+
+// Перехватчик ответов обрабатывает код 401 и выполняет повторную попытку один раз
+// Axios позволяет указать два обратных вызова: один для успешного выполнения, другой — для отказа.
+// Значение `undefined` означает, что успешные ответы остаются без изменений.
+// Второй обратный вызов обрабатывает ошибки.
+authApiClient.interceptors.response.use(undefined, async (error: unknown) => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) {
+    throw error;
+  }
+
+  const config: AuthRequestConfig = error.config;
+  if (config.authRetried || config.authSessionVersion !== sessionVersion || sessionEnded) {
+    throw error;
+  }
+
+  config.authRetried = true;
+  // Запоздалый 401 может прийти уже после refresh. Если токен сменился, повторяем
+  // запрос с актуальным access и не ротируем refresh ещё раз.
+  if (accessSession === null ||
+      config.headers.get("Authorization") === `Bearer ${accessSession.accessToken}`) {
+    await refreshAccessToken();
+  }
+
+  return authApiClient.request(config);
 });
