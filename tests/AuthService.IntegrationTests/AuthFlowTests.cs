@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AuthService.Api.Auth;
 using AuthService.Contracts;
+using AuthService.Domain;
 using AuthService.Infrastructure.Postgres.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -18,37 +22,85 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Net.Http.Headers;
 
 namespace AuthService.IntegrationTests;
 
 public sealed class AuthFlowTests
 {
+    [Fact]
+    public async Task IdentityCreateAsyncObservesRequestCancellation()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var scope = factory.Services.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+        accessor.HttpContext = new DefaultHttpContext { RequestAborted = cancellation.Token };
+
+        try
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            var account = new Account { Email = "cancelled@example.com", UserName = "cancelled@example.com" };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.CreateAsync(account, Password));
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
     private const string Password = "Integration-Test-Password1!";
     private const string TestKey = "integration-only-signing-key-not-for-production";
     private const string TokenAudience = "IntegrationTests";
 
-    [Fact]
-    public async Task JwtLoginReturnsClaimsAndGrantsAccessWithoutCookie()
+    [Theory]
+    [InlineData("/auth/login?useJwt=true", "/auth/jwt/refresh")]
+    [InlineData("/api/auth/login?useJwt=true", "/api/auth/jwt/refresh")]
+    public async Task JwtLoginIssuesBearerAndStoresOnlyRefreshHash(string loginPath, string refreshPath)
     {
         await using var factory = new AuthFactory(TestKey);
         using var client = factory.CreateClient(new() { HandleCookies = false });
         var (email, account) = await RegisterAsync(client);
 
         using var login = await client.PostAsJsonAsync(
-            "/auth/login?useJwt=true", new LoginRequest(email, Password));
+            loginPath, new LoginRequest(email, Password));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-        Assert.False(login.Headers.Contains("Set-Cookie"));
+        Assert.True(login.Headers.CacheControl?.NoStore);
+
+        var refresh = SetCookieHeaderValue.Parse(Assert.Single(login.Headers.GetValues("Set-Cookie")));
+        Assert.Equal("refresh_token", refresh.Name.Value);
+        Assert.True(refresh.HttpOnly);
+        Assert.True(refresh.Secure);
+        Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, refresh.SameSite);
+        Assert.Equal(refreshPath, refresh.Path.Value);
+        var rawRefresh = refresh.Value.ToString();
+        Assert.Equal(32, Convert.FromHexString(rawRefresh).Length);
+
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var session = Assert.Single(await dbContext.RefreshSessions.ToListAsync());
+        Assert.Equal(account.Id, session.UserId);
+        Assert.Equal(session.Id, session.FamilyId);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawRefresh))), session.TokenHash);
+        Assert.NotEqual(rawRefresh, session.TokenHash);
+        Assert.Equal(TimeSpan.FromDays(7), session.ExpiresAt - session.CreatedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(session.ExpiresAt.ToUnixTimeSeconds()), refresh.Expires);
+        Assert.Null(session.RevokedAt);
+        Assert.Null(session.ReplacedById);
 
         var payload = await login.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, payload.EnumerateObject().Count());
         var token = new JsonWebToken(payload.GetProperty("accessToken").GetString()!);
         Assert.Equal(SecurityAlgorithms.HmacSha256, token.Alg);
         Assert.Equal(account.Id.ToString(), token.Subject);
+        Assert.Equal(session.FamilyId.ToString(), token.GetClaim("sid").Value);
         Assert.Equal(TokenAudience, token.Issuer);
         Assert.Contains(TokenAudience, token.Audiences);
         Assert.Equal(email, token.GetClaim("email").Value);
         Assert.Equal(email, token.GetClaim("name").Value);
         Assert.False(string.IsNullOrWhiteSpace(token.GetClaim("security_stamp").Value));
-        Assert.Equal(TimeSpan.FromMinutes(20), token.ValidTo - token.IssuedAt);
+        Assert.Equal(TimeSpan.FromMinutes(10), token.ValidTo - token.IssuedAt);
         Assert.Equal(token.ValidTo, payload.GetProperty("expiresAt").GetDateTimeOffset().UtcDateTime);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.EncodedToken);
@@ -56,7 +108,7 @@ public sealed class AuthFlowTests
     }
 
     [Fact]
-    public async Task CookieLoginStillGrantsAccess()
+    public async Task CookieLoginGrantsAccessAndLogoutClearsIt()
     {
         await using var factory = new AuthFactory(TestKey);
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
@@ -66,6 +118,35 @@ public sealed class AuthFlowTests
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.True(login.Headers.Contains("Set-Cookie"));
         Assert.Equal(account, await client.GetFromJsonAsync<CurrentUserResponse>("/auth/me"));
+
+        using var logout = await client.PostAsync(new Uri("/auth/logout", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        using var afterLogout = await client.GetAsync(new Uri("/auth/me", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task JwtLogoutRequiresBearerAuthentication()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var (email, _) = await RegisterAsync(client);
+        using var login = await client.PostAsJsonAsync("/auth/login", new LoginRequest(email, Password));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        using var response = await client.PostAsync(new Uri("/auth/jwt/logout", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task RefreshRequiresCookie()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsync(new Uri("/auth/jwt/refresh", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]
@@ -140,7 +221,6 @@ public sealed class AuthFlowTests
                     ["Jwt:SigningKey"] = signingKey,
                     ["Jwt:Issuer"] = TokenAudience,
                     ["Jwt:Audience"] = TokenAudience,
-                    ["Jwt:ExpireMinutes"] = "20",
                     ["ConnectionStrings:AuthDbConnection"] = "Host=unused;Database=unused",
                 }));
             return base.CreateHost(builder);

@@ -1,3 +1,5 @@
+using AuthService.Application.Features.Auth;
+using AuthService.Contracts;
 using AuthService.Domain;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -14,7 +16,7 @@ internal sealed class JwtTokenService(
     private readonly SigningCredentials _signingCredentials =
         new(signingKey, SecurityAlgorithms.HmacSha256);
 
-    public IssuedJwt CreateToken(Account account)
+    public IssuedJwt CreateToken(Account account, Guid sessionId)
     {
         ArgumentNullException.ThrowIfNull(account);
 
@@ -48,6 +50,10 @@ internal sealed class JwtTokenService(
             Claims = new Dictionary<string, object>
             {
                 ["sub"] = account.Id.ToString(),
+                // sid связывает JWT с цепочкой одного входа и сохраняется при ротации.
+                ["sid"] = sessionId.ToString(),
+                // Два JWT, выданные в одну секунду, получают разные идентификаторы.
+                ["jti"] = Guid.NewGuid().ToString(),
                 ["email"] = email,
                 ["name"] = userName,
                 ["security_stamp"] = securityStamp,

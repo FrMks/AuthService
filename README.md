@@ -20,7 +20,6 @@ docker compose up --build
 
 - frontend: <http://localhost>;
 - health check через Nginx: <http://localhost/api/health>;
-- demo API через Nginx: <http://localhost/api/demo>;
 - Swagger backend: <http://localhost:8080/swagger/index.html>.
 
 Остановка стека:
@@ -122,7 +121,7 @@ nuget.config                 # NuGet.org и GitHub Packages
 | Endpoint | Поведение |
 | --- | --- |
 | `POST /auth/register` | Создаёт аккаунт через Identity. После регистрации cookie не выдаётся; пользователь переходит на `/login`. |
-| `POST /auth/login` | Проверяет email и пароль с защитой lockout. По умолчанию выдаёт cookie. С `?useJwt=true` возвращает `accessToken` и `expiresAt`. Неизвестный email и неверный пароль возвращают одинаковый ответ. |
+| `POST /auth/login` | Проверяет email и пароль с защитой lockout. По умолчанию выдаёт Identity-cookie. С `?useJwt=true` возвращает `accessToken` и `expiresAt` в JSON и выдаёт refresh в HttpOnly-cookie. Неизвестный email и неверный пароль возвращают одинаковый ответ. |
 | `GET /auth/me` | Возвращает данные пользователя при действующей cookie или заголовке `Authorization: Bearer <token>`. Без действующей аутентификации отвечает `401`. |
 | `POST /auth/logout` | Требует действующую cookie, завершает сессию и возвращает `200`. |
 

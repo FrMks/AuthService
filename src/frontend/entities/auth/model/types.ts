@@ -9,3 +9,5 @@ export type CurrentUser = {
   id: string;
   email: string;
 };
+
+export type AuthMode = "jwt" | "cookie";
