@@ -7,5 +7,5 @@ namespace AuthService.Domain;
 /// </summary>
 public sealed class Role : IdentityRole<Guid>
 {
-    
+
 }
