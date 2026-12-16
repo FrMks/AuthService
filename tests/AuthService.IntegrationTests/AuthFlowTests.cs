@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AuthService.Api.Auth;
+using AuthService.Application.Features.Auth;
 using AuthService.Contracts;
 using AuthService.Domain;
 using AuthService.Infrastructure.Postgres.Persistence;
@@ -124,6 +125,52 @@ public sealed class AuthFlowTests
     private const string Password = "Integration-Test-Password1!";
     private const string TestKey = "integration-only-signing-key-not-for-production";
     private const string TokenAudience = "IntegrationTests";
+
+    [Fact]
+    public async Task RoleAssignmentAppearsInNewLoginAndRefreshedTokens()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IRefreshSessionRepository>(provider =>
+                new RoleSnapshotRefreshRepository(provider.GetRequiredService<AuthDbContext>()))));
+        using var client = host.CreateClient(new() { HandleCookies = false });
+        var (email, registered) = await RegisterAsync(client);
+
+        using var originalLogin = await client.PostAsJsonAsync("/auth/login?useJwt=true", new LoginRequest(email, Password));
+        var originalToken = await ReadAccessTokenAsync(originalLogin);
+        Assert.Equal([SystemRoles.User], ReadRoles(originalToken));
+        var refreshCookie = SetCookieHeaderValue.Parse(Assert.Single(originalLogin.Headers.GetValues("Set-Cookie")));
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            var account = await manager.FindByIdAsync(registered.Id.ToString());
+            Assert.NotNull(account);
+            Assert.True((await manager.AddToRoleAsync(account, SystemRoles.Admin)).Succeeded);
+        }
+
+        using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/jwt/refresh");
+        refreshRequest.Headers.Add("Cookie", $"refresh_token={refreshCookie.Value}");
+        using var refreshed = await client.SendAsync(refreshRequest);
+        Assert.Equal([SystemRoles.Admin, SystemRoles.User], ReadRoles(await ReadAccessTokenAsync(refreshed)));
+
+        using var newLogin = await client.PostAsJsonAsync("/auth/login?useJwt=true", new LoginRequest(email, Password));
+        Assert.Equal([SystemRoles.Admin, SystemRoles.User], ReadRoles(await ReadAccessTokenAsync(newLogin)));
+        Assert.Equal([SystemRoles.User], ReadRoles(originalToken));
+
+        static async Task<string> ReadAccessTokenAsync(HttpResponseMessage response)
+        {
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return payload.GetProperty("accessToken").GetString()!;
+        }
+
+        static string[] ReadRoles(string encodedToken) => new JsonWebToken(encodedToken).Claims
+            .Where(claim => claim.Type == "role")
+            .Select(claim => claim.Value)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
 
     [Theory]
     [InlineData("/auth/login?useJwt=true", "/auth/jwt/refresh")]
@@ -290,6 +337,28 @@ public sealed class AuthFlowTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
         return (email, new CurrentUserResponse(payload.GetProperty("userId").GetGuid(), email, [SystemRoles.User]));
+    }
+
+    // Подменяем ротацию с PostgreSQL-блокировкой, чтобы проверить выпуск JWT в тесте с InMemory.
+    private sealed class RoleSnapshotRefreshRepository(AuthDbContext dbContext) : IRefreshSessionRepository
+    {
+        private readonly RefreshSessionRepository _repository = new(dbContext);
+
+        public Task AddAsync(RefreshSession session, CancellationToken cancellationToken) =>
+            _repository.AddAsync(session, cancellationToken);
+
+        public async Task<(Account Account, Guid FamilyId, DateTimeOffset ExpiresAt)?> RotateAsync(
+            string presentedHash, string replacementHash, CancellationToken cancellationToken)
+        {
+            var session = await dbContext.RefreshSessions.SingleAsync(
+                session => session.TokenHash == presentedHash, cancellationToken);
+            var account = await dbContext.Accounts.SingleAsync(
+                account => account.Id == session.UserId, cancellationToken);
+            return (account, session.FamilyId, session.ExpiresAt);
+        }
+
+        public Task RevokeAsync(Guid userId, Guid familyId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class AuthFactory(string signingKey, InMemoryDatabaseRoot? databaseRoot = null,
