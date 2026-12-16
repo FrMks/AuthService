@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,21 @@ namespace AuthService.IntegrationTests;
 
 public sealed class AuthFlowTests
 {
+    [Fact]
+    public async Task RegistrationAssignsUserRole()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        using var client = factory.CreateClient();
+        var (email, _) = await RegisterAsync(client);
+
+        using var scope = factory.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+        var account = await manager.FindByEmailAsync(email);
+
+        Assert.NotNull(account);
+        Assert.Equal([SystemRoles.User], await manager.GetRolesAsync(account));
+    }
+
     [Fact]
     public async Task StartupSeedsSystemRolesAndPreservesTheirIdsOnRestart()
     {
@@ -257,7 +273,9 @@ public sealed class AuthFlowTests
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 services.RemoveAll<IDbContextOptionsConfiguration<AuthDbContext>>();
                 var root = databaseRoot ?? new InMemoryDatabaseRoot();
-                services.AddDbContext<AuthDbContext>(options => options.UseInMemoryDatabase("AuthFlowTests", root));
+                services.AddDbContext<AuthDbContext>(options => options
+                    .UseInMemoryDatabase("AuthFlowTests", root)
+                    .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
             });
         }
     }

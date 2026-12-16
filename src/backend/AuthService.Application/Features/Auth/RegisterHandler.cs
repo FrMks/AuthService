@@ -1,6 +1,5 @@
 using AuthService.Contracts;
 using AuthService.Domain;
-using Microsoft.AspNetCore.Identity;
 
 namespace AuthService.Application.Features.Auth;
 
@@ -8,11 +7,11 @@ public static class RegisterHandler
 {
     public static async Task<RegistrationResult> HandleAsync(
         RegisterCommand command,
-        UserManager<Account> userManager,
+        IAccountRegistration registration,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(registration);
 
         var request = command.Request;
         if (request is null ||
@@ -28,9 +27,9 @@ public static class RegisterHandler
             UserName = request.Email,
             CreatedAt = DateTimeOffset.UtcNow,
         };
-        cancellationToken.ThrowIfCancellationRequested();
-        var result = await userManager.CreateAsync(account, request.Password).ConfigureAwait(false);
+        var succeeded = await registration.CreateAsync(account, request.Password, cancellationToken)
+            .ConfigureAwait(false);
 
-        return new RegistrationResult(result.Succeeded ? account.Id : null);
+        return new RegistrationResult(succeeded ? account.Id : null);
     }
 }
