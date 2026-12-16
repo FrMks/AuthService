@@ -21,12 +21,13 @@ if (builder.Environment.IsDevelopment() &&
     if (File.Exists(dotenvPath))
     {
         const string keyPrefix = "JWT_SIGNING_KEY=";
-        var keyLine = File.ReadLines(dotenvPath).FirstOrDefault(
-            line => line.StartsWith(keyPrefix, StringComparison.Ordinal));
-
-        if (keyLine is not null)
+        await foreach (var line in File.ReadLinesAsync(dotenvPath).ConfigureAwait(false))
         {
-            builder.Configuration["Jwt:SigningKey"] = keyLine[keyPrefix.Length..].Trim();
+            if (line.StartsWith(keyPrefix, StringComparison.Ordinal))
+            {
+                builder.Configuration["Jwt:SigningKey"] = line[keyPrefix.Length..].Trim();
+                break;
+            }
         }
     }
 }
@@ -80,6 +81,9 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+// Инициализируем системные роли до приёма HTTP-запросов.
+await SystemRoleSeeder.SeedAsync(app.Services).ConfigureAwait(false);
 
 // Прокси сохраняют /api, чтобы Path refresh-cookie совпал с URL в браузере.
 app.UsePathBase("/api");
@@ -140,4 +144,4 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health");
 
-app.Run();
+await app.RunAsync().ConfigureAwait(false);

@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -28,6 +29,27 @@ namespace AuthService.IntegrationTests;
 
 public sealed class AuthFlowTests
 {
+    [Fact]
+    public async Task StartupSeedsSystemRolesAndPreservesTheirIdsOnRestart()
+    {
+        var databaseRoot = new InMemoryDatabaseRoot();
+        var firstStart = await ReadRolesAsync(databaseRoot);
+        var secondStart = await ReadRolesAsync(databaseRoot);
+
+        Assert.Equal([SystemRoles.Admin, SystemRoles.Employee, SystemRoles.Moderator, SystemRoles.User],
+            firstStart.Select(role => role.Name));
+        Assert.Equal(firstStart, secondStart);
+
+        static async Task<(string? Name, Guid Id)[]> ReadRolesAsync(InMemoryDatabaseRoot databaseRoot)
+        {
+            await using var factory = new AuthFactory(TestKey, databaseRoot);
+            using var scope = factory.Services.CreateScope();
+            var manager = scope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
+            var roles = await manager.Roles.OrderBy(role => role.Name).ToListAsync();
+            return roles.Select(role => (role.Name, role.Id)).ToArray();
+        }
+    }
+
     [Fact]
     public async Task IdentityCreateAsyncObservesRequestCancellation()
     {
@@ -211,7 +233,8 @@ public sealed class AuthFlowTests
         return (email, new CurrentUserResponse(payload.GetProperty("userId").GetGuid(), email));
     }
 
-    private sealed class AuthFactory(string signingKey) : WebApplicationFactory<AuthController>
+    private sealed class AuthFactory(string signingKey, InMemoryDatabaseRoot? databaseRoot = null)
+        : WebApplicationFactory<AuthController>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -233,8 +256,8 @@ public sealed class AuthFlowTests
             {
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 services.RemoveAll<IDbContextOptionsConfiguration<AuthDbContext>>();
-                var databaseName = Guid.NewGuid().ToString();
-                services.AddDbContext<AuthDbContext>(options => options.UseInMemoryDatabase(databaseName));
+                var root = databaseRoot ?? new InMemoryDatabaseRoot();
+                services.AddDbContext<AuthDbContext>(options => options.UseInMemoryDatabase("AuthFlowTests", root));
             });
         }
     }
