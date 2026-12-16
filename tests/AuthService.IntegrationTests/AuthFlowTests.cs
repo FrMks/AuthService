@@ -170,6 +170,7 @@ public sealed class AuthFlowTests
         Assert.Contains(TokenAudience, token.Audiences);
         Assert.Equal(email, token.GetClaim("email").Value);
         Assert.Equal(email, token.GetClaim("name").Value);
+        Assert.Equal(SystemRoles.User, token.GetClaim("role").Value);
         Assert.False(string.IsNullOrWhiteSpace(token.GetClaim("security_stamp").Value));
         Assert.Equal(TimeSpan.FromMinutes(10), token.ValidTo - token.IssuedAt);
         Assert.Equal(token.ValidTo, payload.GetProperty("expiresAt").GetDateTimeOffset().UtcDateTime);

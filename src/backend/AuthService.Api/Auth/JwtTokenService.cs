@@ -16,9 +16,10 @@ internal sealed class JwtTokenService(
     private readonly SigningCredentials _signingCredentials =
         new(signingKey, SecurityAlgorithms.HmacSha256);
 
-    public IssuedJwt CreateToken(Account account, Guid sessionId)
+    public IssuedJwt CreateToken(Account account, Guid sessionId, IEnumerable<string> roles)
     {
         ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(roles);
 
         var email = account.Email;
         var userName = account.UserName;
@@ -57,6 +58,8 @@ internal sealed class JwtTokenService(
                 ["email"] = email,
                 ["name"] = userName,
                 ["security_stamp"] = securityStamp,
+                // JWT хранит снимок ролей. Права определяет сервер по матрице RolePermissions.
+                ["role"] = roles.ToArray(),
             },
         };
 

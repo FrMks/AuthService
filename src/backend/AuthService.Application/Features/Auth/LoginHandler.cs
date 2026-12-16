@@ -51,10 +51,13 @@ public static class LoginHandler
             return new LoginResult(true);
         }
 
+        // Читаем актуальные роли после проверки пароля.
+        var roles = await userManager.GetRolesAsync(account).ConfigureAwait(false);
+
         // Идентификатор входа записываем в JWT как sid, а в БД — как FamilyId.
         // У первой refresh-записи Id совпадает с ним. При ротации меняется только Id записи.
         var sessionId = Guid.NewGuid();
-        var access = jwtTokenService.CreateToken(account, sessionId);
+        var access = jwtTokenService.CreateToken(account, sessionId, roles);
         var refresh = RefreshToken.Generate();
         var now = DateTimeOffset.UtcNow;
         var expiresAt = now.AddDays(7);
