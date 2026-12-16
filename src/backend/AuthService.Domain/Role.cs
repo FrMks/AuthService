@@ -7,5 +7,9 @@ namespace AuthService.Domain;
 /// </summary>
 public sealed class Role : IdentityRole<Guid>
 {
-
+    public Role()
+    {
+        // Новая роль получает UUIDv7 до сохранения в базе данных.
+        Id = Guid.CreateVersion7();
+    }
 }
