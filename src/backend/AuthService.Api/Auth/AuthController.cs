@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AuthService.Contracts;
+using AuthService.Domain;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -70,8 +71,10 @@ public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> id
 
     [Authorize(AuthenticationSchemes = "Identity.Application,Bearer")]
     [HttpGet("me")]
-    public IActionResult GetCurrentUser()
+    public async Task<IActionResult> GetCurrentUser([FromServices] UserManager<Account> userManager)
     {
+        ArgumentNullException.ThrowIfNull(userManager);
+
         var claimsIdentity = identityOptions.Value.ClaimsIdentity;
         var email = User.FindFirstValue(claimsIdentity.EmailClaimType);
         var userIdValue = User.FindFirstValue(claimsIdentity.UserIdClaimType);
@@ -81,7 +84,15 @@ public sealed class AuthController(IMessageBus bus, IOptions<IdentityOptions> id
             return Unauthorized();
         }
 
-        return Ok(new CurrentUserResponse(userId, email));
+        var account = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
+        if (account is null)
+        {
+            return Unauthorized();
+        }
+
+        // Профиль показывает роли, назначенные аккаунту сейчас, из хранилища Identity.
+        var roles = await userManager.GetRolesAsync(account).ConfigureAwait(false);
+        return Ok(new CurrentUserResponse(userId, email, roles));
     }
 
     [Authorize]

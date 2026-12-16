@@ -94,6 +94,15 @@ export function ProfilePage({ mode }: { mode: AuthMode }) {
               {user.email}
             </dd>
           </div>
+
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Роли
+            </dt>
+            <dd className="mt-1 text-sm font-medium text-slate-900">
+              {user.roles?.join(", ") || "Нет назначенных ролей"}
+            </dd>
+          </div>
         </dl>
 
         <div className="mt-6 space-y-6">
@@ -105,7 +114,7 @@ export function ProfilePage({ mode }: { mode: AuthMode }) {
             <p className="mt-2 text-sm text-slate-600">
               {mode === "jwt"
                 ? "Сервер выдаёт refresh_token в Set-Cookie. Браузер отправляет её на /api/auth/jwt/refresh, чтобы получить новый access. Срок refresh-сессии не приходит в JSON."
-                : "POST /auth/login подтверждает вход статусом 200 и выдаёт Identity-cookie в Set-Cookie. Тело ответа пустое. Браузер отправляет cookie на /api/auth/me, а сервер возвращает идентификатор и email."}
+                : "POST /auth/login подтверждает вход статусом 200 и выдаёт Identity-cookie в Set-Cookie. Тело ответа пустое. Браузер отправляет cookie на /api/auth/me, а сервер возвращает идентификатор, email и роли."}
             </p>
             <p className="mt-2 text-sm text-slate-600">
               Cookie имеет флаг HttpOnly. Её атрибуты, включая Expires, можно посмотреть в DevTools,

@@ -8,6 +8,7 @@ export type RegisterResponse = {
 export type CurrentUser = {
   id: string;
   email: string;
+  roles: string[];
 };
 
 export type AuthMode = "jwt" | "cookie";

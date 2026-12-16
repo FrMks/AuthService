@@ -84,6 +84,7 @@ var app = builder.Build();
 
 // Инициализируем системные роли до приёма HTTP-запросов.
 await SystemRoleSeeder.SeedAsync(app.Services).ConfigureAwait(false);
+await FirstAdminBootstrap.RunAsync(app).ConfigureAwait(false);
 
 // Прокси сохраняют /api, чтобы Path refresh-cookie совпал с URL в браузере.
 app.UsePathBase("/api");

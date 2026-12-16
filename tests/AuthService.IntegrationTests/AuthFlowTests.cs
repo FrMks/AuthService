@@ -31,6 +31,39 @@ namespace AuthService.IntegrationTests;
 public sealed class AuthFlowTests
 {
     [Fact]
+    public async Task AdminBootstrapWaitsForConfirmedAccountAndIsIdempotent()
+    {
+        const string email = "bootstrap@example.com";
+        var root = new InMemoryDatabaseRoot();
+        await using (var firstStart = new AuthFactory(TestKey, root, email))
+        {
+            using var scope = firstStart.Services.CreateScope();
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            Assert.Empty(await manager.GetUsersInRoleAsync(SystemRoles.Admin));
+            Assert.True((await manager.CreateAsync(new Account { UserName = email, Email = email }, Password)).Succeeded);
+        }
+
+        await using (var secondStart = new AuthFactory(TestKey, root, email))
+        {
+            using var scope = secondStart.Services.CreateScope();
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            Assert.Empty(await manager.GetUsersInRoleAsync(SystemRoles.Admin));
+            var account = await manager.FindByEmailAsync(email);
+            Assert.NotNull(account);
+            account.EmailConfirmed = true;
+            Assert.True((await manager.UpdateAsync(account)).Succeeded);
+        }
+
+        for (var start = 0; start < 2; start++)
+        {
+            await using var factory = new AuthFactory(TestKey, root, email);
+            using var scope = factory.Services.CreateScope();
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            Assert.Equal(email, Assert.Single(await manager.GetUsersInRoleAsync(SystemRoles.Admin)).Email);
+        }
+    }
+
+    [Fact]
     public async Task RegistrationAssignsUserRole()
     {
         await using var factory = new AuthFactory(TestKey);
@@ -142,7 +175,7 @@ public sealed class AuthFlowTests
         Assert.Equal(token.ValidTo, payload.GetProperty("expiresAt").GetDateTimeOffset().UtcDateTime);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.EncodedToken);
-        Assert.Equal(account, await client.GetFromJsonAsync<CurrentUserResponse>("/auth/me"));
+        await AssertCurrentUserAsync(client, account);
     }
 
     [Fact]
@@ -155,7 +188,7 @@ public sealed class AuthFlowTests
         using var login = await client.PostAsJsonAsync("/auth/login", new LoginRequest(email, Password));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.True(login.Headers.Contains("Set-Cookie"));
-        Assert.Equal(account, await client.GetFromJsonAsync<CurrentUserResponse>("/auth/me"));
+        await AssertCurrentUserAsync(client, account);
 
         using var logout = await client.PostAsync(new Uri("/auth/logout", UriKind.Relative), content: null);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
@@ -240,16 +273,26 @@ public sealed class AuthFlowTests
         Assert.Equal(expectedMessage, exception.Message);
     }
 
+    private static async Task AssertCurrentUserAsync(HttpClient client, CurrentUserResponse expected)
+    {
+        var currentUser = await client.GetFromJsonAsync<CurrentUserResponse>("/auth/me");
+        Assert.NotNull(currentUser);
+        Assert.Equal(expected.Id, currentUser.Id);
+        Assert.Equal(expected.Email, currentUser.Email);
+        Assert.Equal(expected.Roles, currentUser.Roles);
+    }
+
     private static async Task<(string Email, CurrentUserResponse Account)> RegisterAsync(HttpClient client)
     {
         var email = $"{Guid.NewGuid():N}@example.com";
         using var response = await client.PostAsJsonAsync("/auth/register", new { email, password = Password });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return (email, new CurrentUserResponse(payload.GetProperty("userId").GetGuid(), email));
+        return (email, new CurrentUserResponse(payload.GetProperty("userId").GetGuid(), email, [SystemRoles.User]));
     }
 
-    private sealed class AuthFactory(string signingKey, InMemoryDatabaseRoot? databaseRoot = null)
+    private sealed class AuthFactory(string signingKey, InMemoryDatabaseRoot? databaseRoot = null,
+        string? bootstrapEmail = null)
         : WebApplicationFactory<AuthController>
     {
         protected override IHost CreateHost(IHostBuilder builder)
@@ -258,6 +301,7 @@ public sealed class AuthFlowTests
                 new Dictionary<string, string?>
                 {
                     ["Jwt:SigningKey"] = signingKey,
+                    ["BootstrapAdmin:Email"] = bootstrapEmail,
                     ["Jwt:Issuer"] = TokenAudience,
                     ["Jwt:Audience"] = TokenAudience,
                     ["ConnectionStrings:AuthDbConnection"] = "Host=unused;Database=unused",
