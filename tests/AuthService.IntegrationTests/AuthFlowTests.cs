@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -31,6 +33,50 @@ namespace AuthService.IntegrationTests;
 
 public sealed class AuthFlowTests
 {
+    [Fact]
+    public async Task PermissionPolicyUsesBearerRolesWhenAdminCookieIsAlsoPresent()
+    {
+        await using var factory = new AuthFactory(TestKey);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddControllers().AddApplicationPart(typeof(PermissionProbeController).Assembly)));
+        using var client = host.CreateClient(new() { HandleCookies = false });
+        var (email, registered) = await RegisterAsync(client);
+        var login = new LoginRequest(email, Password);
+        var userToken = await LoginWithBearerAsync();
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            var account = await manager.FindByIdAsync(registered.Id.ToString());
+            Assert.NotNull(account);
+            Assert.True((await manager.AddToRoleAsync(account, SystemRoles.Admin)).Succeeded);
+        }
+
+        using var cookieLogin = await client.PostAsJsonAsync("/auth/login", login);
+        cookieLogin.EnsureSuccessStatusCode();
+        var cookie = SetCookieHeaderValue.Parse(Assert.Single(cookieLogin.Headers.GetValues("Set-Cookie")));
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookie.Name}={cookie.Value}");
+        using var cookieOnly = await client.GetAsync(new Uri("/test/permission-probe", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Unauthorized, cookieOnly.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userToken);
+        using var oldBearer = await client.GetAsync(new Uri("/test/permission-probe", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Forbidden, oldBearer.StatusCode);
+
+        var adminToken = await LoginWithBearerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        using var newBearer = await client.GetAsync(new Uri("/test/permission-probe", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NoContent, newBearer.StatusCode);
+
+        async Task<string> LoginWithBearerAsync()
+        {
+            using var response = await client.PostAsJsonAsync("/auth/login?useJwt=true", login);
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return payload.GetProperty("accessToken").GetString()!;
+        }
+    }
+
     [Fact]
     public async Task AdminBootstrapWaitsForConfirmedAccountAndIsIdempotent()
     {
@@ -393,4 +439,12 @@ public sealed class AuthFlowTests
             });
         }
     }
+}
+
+[Route("test/permission-probe")]
+public sealed class PermissionProbeController : ControllerBase
+{
+    [HttpGet]
+    [Authorize(Policy = PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage)]
+    public IActionResult Get() => NoContent();
 }

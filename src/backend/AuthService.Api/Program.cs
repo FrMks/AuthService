@@ -143,6 +143,7 @@ app.UseSerilogRequestLogging(options =>
 app.UseRouting();
 // Восстанавливает principal из Identity cookie и назначает его в HttpContext.User.
 app.UseAuthentication();
+app.UseCurrentUser();
 // Проверяет [Authorize] по principal, который установил UseAuthentication.
 app.UseAuthorization();
 

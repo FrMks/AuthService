@@ -10,9 +10,10 @@ public sealed class PermissionHandler : AuthorizationHandler<PermissionRequireme
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(requirement);
 
-        // ASP.NET Core передаёт principal, выбранный для текущей проверки авторизации.
-        var currentUser = new CurrentUser(context.User);
-        if (currentUser.HasPermission(requirement.Permission))
+        // Для HTTP-политики используем результат проверки Bearer, подготовленный до авторизации.
+        var feature = (context.Resource as HttpContext)?.Features.Get<CurrentUserFeature>();
+        var currentUser = feature is null ? new CurrentUser(context.User) : feature.User;
+        if (currentUser?.HasPermission(requirement.Permission) == true)
         {
             context.Succeed(requirement);
         }
