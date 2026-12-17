@@ -1,4 +1,6 @@
 using AuthService.Api;
+using AuthService.Api.Auth;
+using Microsoft.AspNetCore.Authorization;
 using AuthService.Infrastructure.Postgres.Persistence;
 using AuthService.Application.Features.Auth;
 using JasperFx.CodeGeneration.Model;
@@ -79,6 +81,8 @@ builder.Services
 
 // Регистрирует сервисы, которые проверяют правила доступа, заданные через [Authorize].
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+builder.Services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
 
 var app = builder.Build();
 

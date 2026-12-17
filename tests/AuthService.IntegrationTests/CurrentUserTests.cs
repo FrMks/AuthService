@@ -1,11 +1,36 @@
 using System.Security.Claims;
 using AuthService.Api.Auth;
 using AuthService.Domain;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 
 namespace AuthService.IntegrationTests;
 
 public sealed class CurrentUserTests
 {
+    [Fact]
+    public async Task PermissionPolicyChecksRolesAndPreservesNamedPolicies()
+    {
+        var options = new AuthorizationOptions();
+        options.AddPolicy("Existing", policy => policy.RequireClaim("example"));
+        var provider = new PermissionPolicyProvider(Options.Create(options));
+        Assert.Same(options.GetPolicy("Existing"), await provider.GetPolicyAsync("Existing"));
+        Assert.Same(options.DefaultPolicy, await provider.GetDefaultPolicyAsync());
+
+        var policy = await provider.GetPolicyAsync(PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage);
+        Assert.NotNull(policy);
+        var requirement = Assert.Single(policy.Requirements.OfType<PermissionRequirement>());
+        var handler = new PermissionHandler();
+
+        foreach (var role in new[] { SystemRoles.Admin, SystemRoles.User })
+        {
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+            var context = new AuthorizationHandlerContext([requirement], principal, resource: null);
+            await handler.HandleAsync(context);
+            Assert.Equal(role == SystemRoles.Admin, context.HasSucceeded);
+        }
+    }
+
     [Fact]
     public void CombinesPermissionsFromAuthenticatedRolesOnly()
     {
