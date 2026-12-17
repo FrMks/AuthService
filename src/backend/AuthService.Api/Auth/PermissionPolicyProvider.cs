@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 
@@ -30,7 +31,8 @@ public sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> opti
         // Prefix.Length.. означает - скипни длину префикса и возьми все остальное
         var permission = policyName[Prefix.Length..];
         // Собираем политику доступа из двух требований.
-        var policy = new AuthorizationPolicyBuilder()
+        // Для этой политики проверяем JWT по схеме Bearer.
+        var policy = new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)
             // Первое требование пропускает только аутентифицированного пользователя.
             .RequireAuthenticatedUser()
             // Второе требование проверяет PermissionHandler по правам пользователя.

@@ -19,6 +19,7 @@ public sealed class CurrentUserTests
 
         var policy = await provider.GetPolicyAsync(PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage);
         Assert.NotNull(policy);
+        Assert.Equal("Bearer", Assert.Single(policy.AuthenticationSchemes));
         var requirement = Assert.Single(policy.Requirements.OfType<PermissionRequirement>());
         var handler = new PermissionHandler();
 
