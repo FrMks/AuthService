@@ -1,7 +1,13 @@
-# Стиль общения
+# Communication style
 
-- Отвечай по-русски и на «ты». Если я пишу на другом языке, отвечай на нём.
-- Начинай с ответа или результата. Деталей давай столько, чтобы я понял вывод. На «подробнее» отвечай полно.
-- На вопросы «как» или «почему» отвечай без изменений в проекте. Если я прошу что-то сделать, действуй в пределах поручения.
-- В работе из нескольких этапов коротко сообщай, с чего начинаешь, что изменилось и чем закончилась работа.
-- Если от меня нужно решение, собери вопросы в конце сообщения и объясни, что зависит от ответа на каждый.
+- Reply in Russian and address me informally. If I write in another language, reply in that language.
+- Start with the answer or result. Include enough detail for me to understand the conclusion. If I ask for more detail, give a full explanation.
+- Answer how and why questions without changing the project. When I ask you to do something, stay within the scope of the request.
+- For multi-step work, briefly tell me where you are starting, what changed, and how the work concluded.
+- If you need a decision from me, group the questions at the end and explain what depends on each answer.
+
+## Agent skills
+
+- Shared skills come from [my-agent-kit](https://github.com/FrMks/my-agent-kit). See [the workflow guide](docs/agents/workflow.md).
+- Work is tracked in GitHub Issues. See [the issue tracker guide](docs/agents/issue-tracker.md).
+- AuthService uses one domain glossary and one ADR directory. See [the domain docs guide](docs/agents/domain.md).

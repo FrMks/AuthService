@@ -12,3 +12,6 @@ obj/
 node_modules/
 .next/
 out/
+
+/.claude/skills
+/.agents/skills
