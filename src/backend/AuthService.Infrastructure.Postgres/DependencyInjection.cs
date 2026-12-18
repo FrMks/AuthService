@@ -34,6 +34,7 @@ public static class PostgresServiceCollectionExtensions
                     "auth")));
 
         services.AddScoped<IRefreshSessionRepository, RefreshSessionRepository>();
+        services.AddScoped<IAdminUserRepository, AdminUserRepository>();
         services.AddScoped<IAccountRegistration, AccountRegistration>();
 
         return services;
