@@ -39,6 +39,8 @@ public sealed class AuthFlowTests
             services.AddSingleton<IAdminUserRepository>(new AdminUserRepositoryStub())));
         using var client = host.CreateClient(new() { HandleCookies = false });
         var (email, registered) = await RegisterAsync(client);
+        var (_, target) = await RegisterAsync(client);
+        var assignmentUri = new Uri($"/auth/admin/users/{target.Id}/roles/Moderator", UriKind.Relative);
         var login = new LoginRequest(email, Password);
         var userToken = await LoginWithBearerAsync();
 
@@ -57,10 +59,14 @@ public sealed class AuthFlowTests
         var usersUri = new Uri("/auth/admin/users", UriKind.Relative);
         using var cookieOnly = await client.GetAsync(usersUri);
         Assert.Equal(HttpStatusCode.Unauthorized, cookieOnly.StatusCode);
+        using var cookieOnlyAssignment = await client.PostAsync(assignmentUri, content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, cookieOnlyAssignment.StatusCode);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userToken);
         using var oldBearer = await client.GetAsync(usersUri);
         Assert.Equal(HttpStatusCode.Forbidden, oldBearer.StatusCode);
+        using var forbiddenAssignment = await client.PostAsync(assignmentUri, content: null);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenAssignment.StatusCode);
 
         var adminToken = await LoginWithBearerAsync();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
@@ -69,6 +75,25 @@ public sealed class AuthFlowTests
         var users = await newBearer.Content.ReadFromJsonAsync<AdminUserResponse[]>();
         Assert.NotNull(users);
         Assert.Empty(Assert.Single(users).Roles);
+
+        using var invalidRole = await client.PostAsync(
+            new Uri($"/auth/admin/users/{target.Id}/roles/User", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidRole.StatusCode);
+
+        using var missingAccount = await client.PostAsync(
+            new Uri($"/auth/admin/users/{Guid.Empty}/roles/Moderator", UriKind.Relative), content: null);
+        Assert.Equal(HttpStatusCode.NotFound, missingAccount.StatusCode);
+
+        using var assignment = await client.PostAsync(assignmentUri, content: null);
+        using var repeatedAssignment = await client.PostAsync(assignmentUri, content: null);
+        Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeatedAssignment.StatusCode);
+
+        using var verificationScope = host.Services.CreateScope();
+        var userManager = verificationScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+        var updatedAccount = await userManager.FindByIdAsync(target.Id.ToString());
+        Assert.NotNull(updatedAccount);
+        Assert.Equal(1, (await userManager.GetRolesAsync(updatedAccount)).Count(role => role == SystemRoles.Moderator));
 
         async Task<string> LoginWithBearerAsync()
         {

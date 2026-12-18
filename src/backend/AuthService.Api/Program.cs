@@ -148,10 +148,6 @@ app.UseCurrentUser();
 app.UseAuthorization();
 
 app.MapControllers();
-// Для списка пользователей проверяем право users.view по Bearer-токену.
-app.MapGet("/auth/admin/users", (IAdminUserRepository users, CancellationToken cancellationToken) =>
-        users.ListAsync(cancellationToken))
-    .RequirePermissions(SystemPermissions.UsersView);
 app.MapHealthChecks("/health");
 
 await app.RunAsync().ConfigureAwait(false);
