@@ -138,9 +138,9 @@ public sealed class AuthFlowTests
         var options = new DbContextOptionsBuilder<AuthDbContext>()
             .UseNpgsql(connection.ConnectionString).Options;
         await using var database = new AuthDbContext(options);
-        await database.Database.EnsureCreatedAsync();
         try
         {
+            await database.Database.EnsureCreatedAsync();
             using var client = host.CreateClient();
             var (email, first) = await RegisterAsync(client);
             var (_, second) = await RegisterAsync(client);
@@ -162,18 +162,20 @@ public sealed class AuthFlowTests
                 "Bearer", payload.GetProperty("accessToken").GetString());
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var firstRemoval = client.DeleteAsync(new Uri($"/auth/admin/users/{first.Id}/roles/Admin", UriKind.Relative), timeout.Token);
-            var secondRemoval = client.DeleteAsync(new Uri($"/auth/admin/users/{second.Id}/roles/Admin", UriKind.Relative), timeout.Token);
-            await Task.WhenAll(firstRemoval, secondRemoval);
-            using var firstResponse = await firstRemoval;
-            using var secondResponse = await secondRemoval;
-            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict],
-                new[] { firstResponse.StatusCode, secondResponse.StatusCode }.Order());
+            var statuses = await Task.WhenAll(RemoveAdminAsync(first.Id), RemoveAdminAsync(second.Id));
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], statuses.Order());
 
-            var survivingId = firstResponse.StatusCode == HttpStatusCode.Conflict ? first.Id : second.Id;
+            var survivingId = statuses[0] == HttpStatusCode.Conflict ? first.Id : second.Id;
             var users = await client.GetFromJsonAsync<AdminUserResponse[]>("/auth/admin/users");
             Assert.NotNull(users);
             Assert.Equal(survivingId, Assert.Single(users, user => user.Roles.Contains(SystemRoles.Admin)).Id);
+
+            async Task<HttpStatusCode> RemoveAdminAsync(Guid id)
+            {
+                var uri = new Uri($"/auth/admin/users/{id}/roles/Admin", UriKind.Relative);
+                using var response = await client.DeleteAsync(uri, timeout.Token);
+                return response.StatusCode;
+            }
         }
         finally
         {
@@ -190,7 +192,7 @@ public sealed class AuthFlowTests
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            // Hold the first DELETE until both requests have checked the administrator count.
+            // Force both serializable transactions to read the administrator count before either writes.
             if (command.CommandText.Contains("DELETE FROM auth.account_roles", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref _deletions) == 2)
