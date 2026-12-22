@@ -8,6 +8,6 @@
 
 ## Agent skills
 
-- Shared skills come from [my-agent-kit](https://github.com/FrMks/my-agent-kit). See [the workflow guide](docs/agents/workflow.md).
+- Shared skills come from [Agent Kit](https://github.com/KirillSachkov/agent-kit). See [the workflow guide](docs/agents/workflow.md).
 - Work is tracked in GitHub Issues. See [the issue tracker guide](docs/agents/issue-tracker.md).
 - AuthService uses one domain glossary and one ADR directory. See [the domain docs guide](docs/agents/domain.md).

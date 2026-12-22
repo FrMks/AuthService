@@ -13,5 +13,4 @@ node_modules/
 .next/
 out/
 
-/.claude/skills
-/.agents/skills
+/.agents/skills-backups/

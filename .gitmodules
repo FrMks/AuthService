@@ -1,4 +1,0 @@
-[submodule "tools/my-agent-kit"]
-	path = tools/my-agent-kit
-	url = https://github.com/FrMks/my-agent-kit.git
-	branch = main
