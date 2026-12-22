@@ -84,6 +84,11 @@ let accessSession: JwtAccessSession | null = null; // Текущий access JWT,
 let refreshInFlight: Promise<string> | null = null;
 let sessionVersion = 0;
 let sessionEnded = false;
+// Set — набор уникальных значений. new Set() создаёт пустой набор.
+// <() => void> задаёт тип его элементов: функции без аргументов, чей результат не используется.
+// Например, если дважды добавить одну и ту же функцию onSessionChanged, в наборе она будет один раз.
+// Здесь храним функции, которые нужно вызвать, когда изменится сессия.
+const accessSessionListeners = new Set<() => void>();
 
 // Файл cookie обновления хранится в хранилище файлов cookie браузера.
 // Когда сервер отправляет запрос Set-Cookie, браузер сохраняет его.
@@ -96,11 +101,43 @@ export function getAccessSession(): JwtAccessSession | null {
   return accessSession;
 }
 
+// listener: () => void — функция, которую передаём для подписки.
+// Второе () => void — тип возвращаемой функции. Её вызывают, чтобы отписаться.
+// Пример подписки и отписки:
+// const unsubscribe = subscribeToAccessSession(() => console.log(getAccessSession()?.user.roles));
+// unsubscribe();
+export function subscribeToAccessSession(listener: () => void): () => void {
+  accessSessionListeners.add(listener);
+  // Возвращаемая стрелочная функция запоминает этот listener.
+  // delete выполнится при вызове unsubscribe() и удалит из набора именно его.
+  return () => accessSessionListeners.delete(listener);
+}
+
+// После изменения сессии forEach перебирает подписчиков, а listener() вызывает каждого.
+// Например, после refresh React узнаёт об изменении, читает сессию через getAccessSession(),
+// и RoleGate проверяет роли из нового токена.
+function notifyAccessSessionChanged(): void {
+  accessSessionListeners.forEach((listener) => listener());
+}
+
+// Promise<void> позволяет дождаться завершения восстановления. Сессию затем читаем отдельно.
+// && требует выполнения обоих условий, а !sessionEnded означает sessionEnded === false.
+// Например, после перезагрузки вкладки accessSession === null. Если сессия ещё не завершена,
+// ждём refreshAccessToken(): браузер отправит refresh-cookie, если она есть.
+// При успехе сессия сохранится в памяти, а при ошибке Promise завершится с ошибкой.
+// Если access-токен уже в памяти или пользователь вышел, запрос refresh пропускается.
+export async function restoreAccessSession(): Promise<void> {
+  if (accessSession === null && !sessionEnded) {
+    await refreshAccessToken();
+  }
+}
+
 export function setAccessSession(session: AccessSessionInput | null): void {
   accessSession = session === null ? null : createAccessSession(session);
   sessionEnded = session === null;
   sessionVersion++;
   refreshInFlight = null;
+  notifyAccessSessionChanged();
 }
 
 function refreshAccessToken(): Promise<string> {
@@ -132,16 +169,13 @@ function refreshAccessToken(): Promise<string> {
 
       // ...data - копирует поля из ответа в новый объект
       accessSession = createAccessSession({ ...data, source: "refresh" });
+      notifyAccessSessionChanged();
       return data.accessToken;
     })
     .catch((error: unknown) => {
       // Ответ от прежней сессии не должен разлогинить пользователя после нового входа.
       if (version === sessionVersion) {
         setAccessSession(null);
-        // перенаправляет браузер на стринцу  входа в систему и заменяет текущую запись в истории браузера
-        if (window.location.pathname !== "/login") {
-          window.location.replace("/login");
-        }
       }
 
       throw error;
@@ -159,6 +193,19 @@ function refreshAccessToken(): Promise<string> {
   return refreshInFlight;
 }
 
+async function refreshForProtectedRequest(): Promise<string> {
+  const version = sessionVersion;
+  try {
+    return await refreshAccessToken();
+  } catch (error) {
+    // Перенаправляем только после сбоя, завершившего именно эту сессию.
+    if (sessionEnded && sessionVersion === version + 1 && window.location.pathname !== "/login") {
+      window.location.replace("/login");
+    }
+    throw error;
+  }
+}
+
 // Перехватчик запросов запускается перед отправкой
 authApiClient.interceptors.request.use(async (config: AuthRequestConfig) => {
   // Если значение authSessionVersion, то будет использоваться sessionVersion
@@ -167,7 +214,7 @@ authApiClient.interceptors.request.use(async (config: AuthRequestConfig) => {
 
   // После hard reload память пуста. Первый защищённый запрос ждёт тихого восстановления.
   // Если память пуста по поводу accessToken, то делает hard reload. ЖДем refreh перед отправкой защищенный запрос
-  const token = accessSession?.accessToken ?? await refreshAccessToken();
+  const token = accessSession?.accessToken ?? await refreshForProtectedRequest();
   if (version !== sessionVersion) {
     throw new Error("Сессия сменилась до отправки запроса.");
   }
@@ -195,7 +242,7 @@ authApiClient.interceptors.response.use(undefined, async (error: unknown) => {
   // запрос с актуальным access и не ротируем refresh ещё раз.
   if (accessSession === null ||
       config.headers.get("Authorization") === `Bearer ${accessSession.accessToken}`) {
-    await refreshAccessToken();
+    await refreshForProtectedRequest();
   }
 
   return authApiClient.request(config);
