@@ -14,27 +14,50 @@ const apiConfig = {
 export const apiClient = axios.create(apiConfig); // отправляет стандартные запросы, такие как вход в систему, регистрация, cookie-mode profile и /refresh
 export const authApiClient = axios.create(apiConfig); // отправляет JWT защищенный запрос. Он добавляет Authorization: Bearer и может refresh и повторный запрос после 401
 
+// AccessTokenResponse описывает тело ответа API при JWT-входе и при refresh.
+// Пример: { accessToken: "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiVXNlciJ9.signature", expiresAt: "2026-12-22T10:15:00Z" }.
 export type AccessTokenResponse = {
   accessToken: string;
   expiresAt: string;
 };
 
-// Профиль показывает, получен текущий токен при входе или после refresh.
+// AccessSessionInput используется при установке сессии из ответа API.
+// Пересечение & объединяет поля ответа с полем source, которое добавляет фронтенд.
+// Пример: { accessToken: "…", expiresAt: "…", source: "login" }.
+// При обновлении токена через refresh используется source: "refresh".
 type AccessSessionInput = AccessTokenResponse & { source: "login" | "refresh" };
 
+// SessionUser хранит роли из текущего access-токена.
+// Примеры: { roles: ["User"] } и { roles: ["User", "Admin"] }.
 export type SessionUser = {
   roles: string[];
 };
 
+// JwtAccessSession — готовая сессия в памяти вкладки, которую возвращает getAccessSession().
+// Пример: { accessToken: "…", expiresAt: "…", source: "login", user: { roles: ["User"] } }.
 export type JwtAccessSession = AccessSessionInput & { user: SessionUser };
 
 function createAccessSession(session: AccessSessionInput): JwtAccessSession {
+  // split(".") делит JWT на [заголовок, payload, подпись]. Индекс [1] берёт вторую часть.
+  // Например, для eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiVXNlciJ9.signature это "eyJyb2xlIjoiVXNlciJ9".
+  // После декодирования получаем объект { role: "User" }.
   const payload = typeof session.accessToken === "string" ? session.accessToken.split(".")[1] : undefined;
+
+  // { role } — деструктуризация. Она берёт одноимённое поле объекта в переменную role.
+  // Для { role: "User" } это то же самое, что const role = decodedPayload.role.
   const { role } = decodeJwtPart(payload);
+
+  // [role] создаёт массив из одного элемента: "User" превращается в ["User"].
+  // Array.isArray(role) проверяет, является ли claim массивом.
+  // Если да, filter оставляет только строки: ["User", 42, "Admin"] превращается в ["User", "Admin"].
+  // Если claim отсутствует или имеет другой тип, например 42, получаем [].
   const roles = typeof role === "string"
     ? [role]
     : Array.isArray(role) ? role.filter((value) => typeof value === "string") : [];
 
+  // ...session копирует поля исходного объекта в новый. Затем добавляется поле user.
+  // Например, { accessToken: "…", expiresAt: "…", source: "refresh" }
+  // становится { accessToken: "…", expiresAt: "…", source: "refresh", user: { roles: ["Admin"] } }.
   return { ...session, user: { roles } };
 }
 
