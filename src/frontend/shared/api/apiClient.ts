@@ -19,9 +19,7 @@ export type AccessTokenResponse = {
   expiresAt: string;
 };
 
-// Эквивалент type JwtAccessSession = accessToken: string; expiresAt: string; source: "login" | "refresh";
-// Backend отсылает accessToken и expiresAt. Frontend добавляет source 
-// и профиль может показать пришел ли текущий access token из login или это было тихое обновление.
+// Профиль показывает, получен текущий токен при входе или после refresh.
 type AccessSessionInput = AccessTokenResponse & { source: "login" | "refresh" };
 
 export type SessionUser = {
@@ -31,7 +29,8 @@ export type SessionUser = {
 export type JwtAccessSession = AccessSessionInput & { user: SessionUser };
 
 function createAccessSession(session: AccessSessionInput): JwtAccessSession {
-  const { role } = decodeJwtPart(session.accessToken.split(".")[1]);
+  const payload = typeof session.accessToken === "string" ? session.accessToken.split(".")[1] : undefined;
+  const { role } = decodeJwtPart(payload);
   const roles = typeof role === "string"
     ? [role]
     : Array.isArray(role) ? role.filter((value) => typeof value === "string") : [];
