@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -26,6 +27,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Net.Http.Headers;
+using Npgsql;
 
 namespace AuthService.IntegrationTests;
 
@@ -117,6 +119,102 @@ public sealed class AuthFlowTests
             response.EnsureSuccessStatusCode();
             var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
             return payload.GetProperty("accessToken").GetString()!;
+        }
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentRemovalsPreserveOneOfTheLastTwoAdministrators()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable))
+        {
+            Database = $"auth_role_test_{Guid.NewGuid():N}",
+        };
+        var barrier = new ConcurrentRoleDeletionBarrier();
+        await using var factory = new AuthFactory(TestKey, postgresConnection: connection.ConnectionString);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddDbContext<AuthDbContext>(options => options.AddInterceptors(barrier))));
+
+        var options = new DbContextOptionsBuilder<AuthDbContext>()
+            .UseNpgsql(connection.ConnectionString).Options;
+        await using var database = new AuthDbContext(options);
+        await database.Database.EnsureCreatedAsync();
+        try
+        {
+            using var client = host.CreateClient();
+            var (email, first) = await RegisterAsync(client);
+            var (_, second) = await RegisterAsync(client);
+            using (var seed = host.Services.CreateScope())
+            {
+                var manager = seed.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                foreach (var id in new[] { first.Id, second.Id })
+                {
+                    var account = await manager.FindByIdAsync(id.ToString());
+                    Assert.NotNull(account);
+                    Assert.True((await manager.AddToRoleAsync(account, SystemRoles.Admin)).Succeeded);
+                }
+            }
+
+            using var login = await client.PostAsJsonAsync("/auth/login?useJwt=true", new LoginRequest(email, Password));
+            login.EnsureSuccessStatusCode();
+            var payload = await login.Content.ReadFromJsonAsync<JsonElement>();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", payload.GetProperty("accessToken").GetString());
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var firstRemoval = client.DeleteAsync(new Uri($"/auth/admin/users/{first.Id}/roles/Admin", UriKind.Relative), timeout.Token);
+            var secondRemoval = client.DeleteAsync(new Uri($"/auth/admin/users/{second.Id}/roles/Admin", UriKind.Relative), timeout.Token);
+            await Task.WhenAll(firstRemoval, secondRemoval);
+            using var firstResponse = await firstRemoval;
+            using var secondResponse = await secondRemoval;
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict],
+                new[] { firstResponse.StatusCode, secondResponse.StatusCode }.Order());
+
+            var survivingId = firstResponse.StatusCode == HttpStatusCode.Conflict ? first.Id : second.Id;
+            var users = await client.GetFromJsonAsync<AdminUserResponse[]>("/auth/admin/users");
+            Assert.NotNull(users);
+            Assert.Equal(survivingId, Assert.Single(users, user => user.Roles.Contains(SystemRoles.Admin)).Id);
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private sealed class ConcurrentRoleDeletionBarrier : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _bothDeleting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _deletions;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            // Hold the first DELETE until both requests have checked the administrator count.
+            if (command.CommandText.Contains("DELETE FROM auth.account_roles", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref _deletions) == 2)
+                {
+                    _bothDeleting.TrySetResult();
+                }
+
+                await _bothDeleting.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class PostgresFactAttribute : FactAttribute
+    {
+        public const string ConnectionVariable = "AUTHSERVICE_TEST_POSTGRES";
+
+        public PostgresFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable)))
+            {
+                Skip = $"Set {ConnectionVariable} to run against PostgreSQL with permission to create a test database.";
+            }
         }
     }
 
@@ -451,7 +549,7 @@ public sealed class AuthFlowTests
     }
 
     private sealed class AuthFactory(string signingKey, InMemoryDatabaseRoot? databaseRoot = null,
-        string? bootstrapEmail = null)
+        string? bootstrapEmail = null, string? postgresConnection = null)
         : WebApplicationFactory<AuthController>
     {
         protected override IHost CreateHost(IHostBuilder builder)
@@ -463,7 +561,7 @@ public sealed class AuthFlowTests
                     ["BootstrapAdmin:Email"] = bootstrapEmail,
                     ["Jwt:Issuer"] = TokenAudience,
                     ["Jwt:Audience"] = TokenAudience,
-                    ["ConnectionStrings:AuthDbConnection"] = "Host=unused;Database=unused",
+                    ["ConnectionStrings:AuthDbConnection"] = postgresConnection ?? "Host=unused;Database=unused",
                 }));
             return base.CreateHost(builder);
         }
@@ -474,6 +572,11 @@ public sealed class AuthFlowTests
             builder.ConfigureTestServices(services =>
             {
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
+                if (postgresConnection is not null)
+                {
+                    return;
+                }
+
                 services.RemoveAll<IDbContextOptionsConfiguration<AuthDbContext>>();
                 var root = databaseRoot ?? new InMemoryDatabaseRoot();
                 services.AddDbContext<AuthDbContext>(options => options
