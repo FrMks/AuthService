@@ -24,7 +24,9 @@ public sealed class AdminController(IMessageBus bus) : ControllerBase
     [Authorize(Policy = PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage)]
     public async Task<IActionResult> AssignRoleAsync(Guid accountId, string role, CancellationToken cancellationToken)
     {
-        var result = await bus.InvokeAsync<RoleChangeResult>(new AssignRoleCommand(accountId, role), cancellationToken)
+        var result = await bus.InvokeAsync<RoleChangeResult>(
+            new AssignRoleCommand(accountId, role),
+            cancellationToken)
             .ConfigureAwait(false);
         return ToRoleResponse(result, removing: false);
     }
@@ -33,7 +35,9 @@ public sealed class AdminController(IMessageBus bus) : ControllerBase
     [Authorize(Policy = PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage)]
     public async Task<IActionResult> RemoveRoleAsync(Guid accountId, string role, CancellationToken cancellationToken)
     {
-        var result = await bus.InvokeAsync<RoleChangeResult>(new RemoveRoleCommand(accountId, role), cancellationToken)
+        var result = await bus.InvokeAsync<RoleChangeResult>(
+            new RemoveRoleCommand(accountId, role),
+            cancellationToken)
             .ConfigureAwait(false);
         return ToRoleResponse(result, removing: true);
     }

@@ -10,16 +10,16 @@ public static class AssignRoleHandler
     private static readonly string[] AssignableRoles = [SystemRoles.Employee, SystemRoles.Moderator, SystemRoles.Admin];
 
     public static Task<RoleChangeResult> HandleAsync(
-        AssignRoleCommand command, IAccountRoleAssignment assignment, CancellationToken cancellationToken)
+        AssignRoleCommand command, IAccountRoleRepository repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(assignment);
+        ArgumentNullException.ThrowIfNull(repository);
 
         // Используем системное имя роли независимо от регистра в запросе.
         var role = FindManagedRole(command.Role);
         return role is null
             ? Task.FromResult(RoleChangeResult.InvalidRole)
-            : assignment.AssignAsync(command.AccountId, role, cancellationToken);
+            : repository.AssignAsync(command.AccountId, role, cancellationToken);
     }
 
     internal static string? FindManagedRole(string role) =>

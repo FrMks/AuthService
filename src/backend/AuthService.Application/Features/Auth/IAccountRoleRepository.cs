@@ -1,6 +1,6 @@
 namespace AuthService.Application.Features.Auth;
 
-public interface IAccountRoleAssignment
+public interface IAccountRoleRepository
 {
     Task<RoleChangeResult> AssignAsync(Guid accountId, string roleName, CancellationToken cancellationToken);
     Task<RoleChangeResult> RemoveAsync(Guid accountId, string roleName, CancellationToken cancellationToken);

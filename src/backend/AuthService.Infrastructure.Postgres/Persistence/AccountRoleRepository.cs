@@ -7,9 +7,11 @@ using Npgsql;
 
 namespace AuthService.Infrastructure.Postgres.Persistence;
 
-public sealed class AccountRoleAssignment(
-    AuthDbContext dbContext, UserManager<Account> userManager, RoleManager<Role> roleManager)
-    : IAccountRoleAssignment
+public sealed class AccountRoleRepository(
+    AuthDbContext dbContext,
+    UserManager<Account> userManager,
+    RoleManager<Role> roleManager)
+    : IAccountRoleRepository
 {
     public async Task<RoleChangeResult> AssignAsync(Guid accountId, string roleName, CancellationToken cancellationToken)
     {
@@ -81,6 +83,8 @@ public sealed class AccountRoleAssignment(
                 return RoleChangeResult.Succeeded;
             }
 
+            // При снятии Admin считаем, сколько аккаунтов сейчас имеют эту роль.
+            // Если таких аккаунтов не больше одного, отклоняем запрос, чтобы сохранить последнего администратора.
             if (roleName == SystemRoles.Admin &&
                 (await userManager.GetUsersInRoleAsync(SystemRoles.Admin).ConfigureAwait(false)).Count <= 1)
             {
@@ -103,7 +107,7 @@ public sealed class AccountRoleAssignment(
             return RoleChangeResult.Conflict;
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure })
+        { SqlState: PostgresErrorCodes.SerializationFailure })
         {
             return RoleChangeResult.Conflict;
         }
