@@ -95,6 +95,22 @@ public sealed class AuthFlowTests
         Assert.NotNull(updatedAccount);
         Assert.Equal(1, (await userManager.GetRolesAsync(updatedAccount)).Count(role => role == SystemRoles.Moderator));
 
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userToken);
+        using var forbiddenRemoval = await client.DeleteAsync(assignmentUri);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenRemoval.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        using var lastAdminRemoval = await client.DeleteAsync(
+            new Uri($"/auth/admin/users/{registered.Id}/roles/Admin", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Conflict, lastAdminRemoval.StatusCode);
+
+        using var removal = await client.DeleteAsync(assignmentUri);
+        using var repeatedRemoval = await client.DeleteAsync(assignmentUri);
+        Assert.Equal(HttpStatusCode.OK, removal.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeatedRemoval.StatusCode);
+        Assert.False(await userManager.IsInRoleAsync(updatedAccount, SystemRoles.Moderator));
+        Assert.Equal(registered.Id, Assert.Single(await userManager.GetUsersInRoleAsync(SystemRoles.Admin)).Id);
+
         async Task<string> LoginWithBearerAsync()
         {
             using var response = await client.PostAsJsonAsync("/auth/login?useJwt=true", login);

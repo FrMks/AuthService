@@ -2,10 +2,11 @@ namespace AuthService.Application.Features.Auth;
 
 public interface IAccountRoleAssignment
 {
-    Task<AssignRoleResult> AssignAsync(Guid accountId, string roleName, CancellationToken cancellationToken);
+    Task<RoleChangeResult> AssignAsync(Guid accountId, string roleName, CancellationToken cancellationToken);
+    Task<RoleChangeResult> RemoveAsync(Guid accountId, string roleName, CancellationToken cancellationToken);
 }
 
-public enum AssignRoleResult
+public enum RoleChangeResult
 {
     Failed,
     Succeeded,
@@ -13,4 +14,5 @@ public enum AssignRoleResult
     AccountNotFound,
     SystemRoleMissing,
     Conflict,
+    LastAdministrator,
 }

@@ -1,4 +1,4 @@
-﻿using AuthService.Application.Features.Auth;
+using AuthService.Application.Features.Auth;
 using AuthService.Contracts;
 using AuthService.Domain;
 using Microsoft.AspNetCore.Authorization;
@@ -24,23 +24,38 @@ public sealed class AdminController(IMessageBus bus) : ControllerBase
     [Authorize(Policy = PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage)]
     public async Task<IActionResult> AssignRoleAsync(Guid accountId, string role, CancellationToken cancellationToken)
     {
-        var result = await bus.InvokeAsync<AssignRoleResult>(new AssignRoleCommand(accountId, role), cancellationToken)
+        var result = await bus.InvokeAsync<RoleChangeResult>(new AssignRoleCommand(accountId, role), cancellationToken)
             .ConfigureAwait(false);
+        return ToRoleResponse(result, removing: false);
+    }
 
+    [HttpDelete("{accountId:guid}/roles/{role}")]
+    [Authorize(Policy = PermissionPolicyProvider.Prefix + SystemPermissions.UsersManage)]
+    public async Task<IActionResult> RemoveRoleAsync(Guid accountId, string role, CancellationToken cancellationToken)
+    {
+        var result = await bus.InvokeAsync<RoleChangeResult>(new RemoveRoleCommand(accountId, role), cancellationToken)
+            .ConfigureAwait(false);
+        return ToRoleResponse(result, removing: true);
+    }
+
+    private IActionResult ToRoleResponse(RoleChangeResult result, bool removing)
+    {
         return result switch
         {
-            // 200 OK — роль назначена или уже была у аккаунта.
-            AssignRoleResult.Succeeded => Ok(),
+            // 200 OK — состояние роли соответствует запросу.
+            RoleChangeResult.Succeeded => Ok(),
             // 400 Bad Request — указанную роль нельзя назначить через этот API.
-            AssignRoleResult.InvalidRole => BadRequest(new { message = "This role cannot be assigned." }),
+            RoleChangeResult.InvalidRole => BadRequest(new { message = removing ? "This role cannot be removed." : "This role cannot be assigned." }),
             // 404 Not Found — аккаунт с таким ID не найден.
-            AssignRoleResult.AccountNotFound => NotFound(new { message = "Account not found." }),
+            RoleChangeResult.AccountNotFound => NotFound(new { message = "Account not found." }),
             // 500 Internal Server Error — разрешённая системная роль отсутствует в хранилище Identity.
-            AssignRoleResult.SystemRoleMissing => Problem("The requested system role is missing."),
+            RoleChangeResult.SystemRoleMissing => Problem("The requested system role is missing."),
             // 409 Conflict — аккаунт изменился параллельно, и запрос можно повторить.
-            AssignRoleResult.Conflict => Conflict(new { message = "The account was updated concurrently. Retry the request." }),
+            RoleChangeResult.Conflict => Conflict(new { message = "The account was updated concurrently. Retry the request." }),
+            // 409 Conflict — снятие роли оставило бы систему без администраторов.
+            RoleChangeResult.LastAdministrator => Conflict(new { message = "The last Admin role cannot be removed." }),
             // 500 Internal Server Error — сервер не смог сохранить назначение роли.
-            _ => Problem("The role assignment could not be saved."),
+            _ => Problem(removing ? "The role removal could not be saved." : "The role assignment could not be saved."),
         };
     }
 }
