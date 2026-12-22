@@ -1,5 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
 
+import { decodeJwtPart } from "../lib/jwt";
+
 const apiConfig = {
   // Next.js проксирует запросы с этого же origin на backend.
   baseURL: "/api",
@@ -20,7 +22,22 @@ export type AccessTokenResponse = {
 // Эквивалент type JwtAccessSession = accessToken: string; expiresAt: string; source: "login" | "refresh";
 // Backend отсылает accessToken и expiresAt. Frontend добавляет source 
 // и профиль может показать пришел ли текущий access token из login или это было тихое обновление.
-export type JwtAccessSession = AccessTokenResponse & { source: "login" | "refresh" };
+type AccessSessionInput = AccessTokenResponse & { source: "login" | "refresh" };
+
+export type SessionUser = {
+  roles: string[];
+};
+
+export type JwtAccessSession = AccessSessionInput & { user: SessionUser };
+
+function createAccessSession(session: AccessSessionInput): JwtAccessSession {
+  const { role } = decodeJwtPart(session.accessToken.split(".")[1]);
+  const roles = typeof role === "string"
+    ? [role]
+    : Array.isArray(role) ? role.filter((value) => typeof value === "string") : [];
+
+  return { ...session, user: { roles } };
+}
 
 // AuthRequestConfig - добавляет функции учета к запрос Axios
 // InternalAxiosRequestConfig это Axios конфигурация запроса.
@@ -57,8 +74,8 @@ export function getAccessSession(): JwtAccessSession | null {
   return accessSession;
 }
 
-export function setAccessSession(session: JwtAccessSession | null): void {
-  accessSession = session;
+export function setAccessSession(session: AccessSessionInput | null): void {
+  accessSession = session === null ? null : createAccessSession(session);
   sessionEnded = session === null;
   sessionVersion++;
   refreshInFlight = null;
@@ -92,7 +109,7 @@ function refreshAccessToken(): Promise<string> {
       }
 
       // ...data - копирует поля из ответа в новый объект
-      accessSession = { ...data, source: "refresh" };
+      accessSession = createAccessSession({ ...data, source: "refresh" });
       return data.accessToken;
     })
     .catch((error: unknown) => {
